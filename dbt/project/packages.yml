@@ -1,0 +1,6 @@
+packages:
+  - package: dbt-labs/dbt_utils
+    version: [">=1.3.0", "<2.0.0"]
+  # Fork mantenido de calogica/dbt_expectations (el original está archivado). Trae godatadriven/dbt_date.
+  - package: metaplane/dbt_expectations
+    version: [">=0.10.10", "<0.11.0"]

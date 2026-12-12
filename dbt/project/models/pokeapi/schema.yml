@@ -1,0 +1,14 @@
+version: 2
+models:
+  - name: stg_pokemon
+    columns:
+      - name: pokemon_id
+        data_tests: [not_null]
+  - name: stg_pokemon_detail
+    columns:
+      - name: pokemon_id
+        data_tests: [not_null]
+  - name: pokemon
+    columns:
+      - name: pokemon_id
+        data_tests: [not_null]

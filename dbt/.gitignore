@@ -1,0 +1,5 @@
+.env
+project/target/
+project/logs/
+project/dbt_packages/
+metabase/backup/

@@ -1,0 +1,331 @@
+version: 2
+
+# Convenciones de los tests:
+#   - grano: cada modelo declara qué columnas identifican una fila (dbt_utils.unique_combination_of_columns).
+#   - tasas y participaciones entre 0 y 1 (tolerancia 1.0001 por los decimales de GA4).
+#   - participaciones: suman 1 dentro de su grupo (dbt_expectations, group_by).
+#   - recencia (aviso): los datos tienen fecha reciente, aunque Airbyte haya cargado.
+#   Los modelos de custom reports (horario, landing, nuevos/recurrentes) se activan con usa_custom_reports.
+
+models:
+  # ---------- staging ----------
+  - name: stg_ga4__trafico
+    description: Tráfico diario por canal/fuente/medio/campaña, deduplicado (última extracción gana).
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [fecha, canal, fuente, medio, campana]
+      - dbt_utils.recency:
+          datepart: day
+          field: fecha
+          interval: 3
+          config: {severity: warn}
+      # No se exige usuarios_nuevos <= usuarios: GA4 a veces informa más nuevos que totales en la
+      # misma fila (verificado en el crudo, p. ej. 2026-10-22 tiktok.com: 86 nuevos, 85 totales).
+      - dbt_utils.expression_is_true:
+          expression: "sesiones_engagement <= sesiones + 0.001"
+    columns:
+      - {name: fecha, data_tests: [not_null]}
+      - {name: canal, data_tests: [not_null]}
+      - name: sesiones
+        data_tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+  - name: stg_ga4__paginas
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [fecha, host, ruta, titulo]
+    columns:
+      - name: fecha
+        data_tests: [not_null]
+      - name: ruta
+        data_tests: [not_null]
+      - name: vistas
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+  - name: stg_ga4__geo
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [fecha, pais, ciudad]
+  - name: stg_ga4__tecnologia
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [fecha, dispositivo, sistema_operativo, navegador]
+  - name: stg_ga4__eventos
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [fecha, evento]
+  - name: stg_ga4__usuarios_activos
+    columns:
+      - {name: fecha, data_tests: [unique, not_null]}
+  - name: stg_ga4__horario
+    columns:
+      - name: hora
+        data_tests:
+          - not_null
+          - accepted_values: {values: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23], quote: false}
+  - name: stg_ga4__nuevos_recurrentes
+    columns:
+      - name: tipo_usuario
+        data_tests:
+          - accepted_values: {values: [nuevo, recurrente, sin dato]}
+
+  # ---------- intermediate ----------
+  - name: int_ga4__calendario
+    description: Una fila por día, sin huecos entre la primera fecha y la fecha de referencia.
+    columns:
+      - {name: fecha, data_tests: [unique, not_null]}
+  - name: int_ga4__fecha_ref
+    data_tests:
+      - dbt_expectations.expect_table_row_count_to_equal: {value: 1}
+
+  - name: fct_trafico_diario
+    description: >
+      Hecho base incremental (delete+insert, lookback 3 días).
+      `usuarios` no es aditivo entre dimensiones; para usuarios únicos usar mart_actividad_usuarios.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [fecha, canal, fuente, medio, campana]
+    columns:
+      - name: trafico_key
+        data_tests: [unique, not_null]
+      - name: sesiones
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+
+  # ---------- ejecutivo ----------
+  - name: mart_fecha_ref
+    data_tests:
+      - dbt_expectations.expect_table_row_count_to_equal: {value: 1}
+  - name: mart_kpis_diarios
+    description: KPIs diarios con ventanas móviles, variación 7d y detección de anomalías por z-score.
+    data_tests:
+      - dbt_expectations.expect_table_row_count_to_be_between: {min_value: 1}
+      - dbt_utils.expression_is_true:
+          expression: "sesiones_engagement <= sesiones + 0.001"
+    columns:
+      - name: fecha
+        data_tests: [unique, not_null]
+      - name: sesiones
+        data_tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+      - name: tasa_engagement
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0, max_value: 1.0001}
+      - name: tasa_conversion
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+      - name: anomalia
+        data_tests:
+          - accepted_values: {values: [pico, caída]}
+  - name: mart_ejecutivo_semanal
+    columns:
+      - {name: semana_inicio, data_tests: [unique, not_null]}
+      - name: dias_con_datos
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 1, max_value: 7}
+      - name: tasa_engagement
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0, max_value: 1.0001}
+
+  # ---------- adquisición ----------
+  - name: mart_canales_mensual
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [mes, canal]
+    columns:
+      - name: participacion
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0, max_value: 1.0001}
+          - dbt_expectations.expect_column_sum_to_be_between: {min_value: 0.999, max_value: 1.001, group_by: [mes]}
+      - name: tasa_engagement
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0, max_value: 1.0001}
+  - name: mart_fuentes_30d
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [fuente, medio]
+    columns:
+      - name: tendencia
+        data_tests:
+          - not_null
+          - accepted_values: {values: [nueva, perdida, creciendo, cayendo, estable]}
+      - name: tasa_engagement
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0, max_value: 1.0001}
+  - name: mart_calidad_trafico
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [canal, fuente, medio]
+    columns:
+      - name: accion_sugerida
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: ['1. Escalar (mucho y bueno)', '2. Optimizar (mucho, calidad baja)',
+                       '3. Invertir más (poco pero de calidad)', '4. Vigilar / recortar']
+      - name: metrica_calidad
+        data_tests:
+          - accepted_values: {values: [conversión, engagement]}
+
+  # ---------- contenido ----------
+  - name: mart_landing_efectividad
+    columns:
+      - {name: landing, data_tests: [unique, not_null]}
+      - name: diagnostico
+        data_tests:
+          - accepted_values:
+              values: ['FUGA: revisar', 'Convierte bien: dirigir más tráfico', 'Retiene bien: dirigir más tráfico', Normal]
+  - name: mart_nuevos_vs_recurrentes
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [mes, tipo_usuario]
+    columns:
+      - name: participacion
+        data_tests:
+          - dbt_expectations.expect_column_sum_to_be_between: {min_value: 0.999, max_value: 1.001, group_by: [mes]}
+  - name: mart_detalle_diario
+    description: >
+      Detalle día por día (últimos 60 días) para los tableros «¿Qué pasó ayer?» y «Últimos 7 días».
+      Formato largo: dimension = canal, fuente, entrada, pais, ciudad, aparato, hora, visitante o pagina.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [fecha, dimension, categoria, detalle]
+    columns:
+      - name: fecha
+        data_tests: [not_null]
+      - name: dimension
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: [canal, fuente, entrada, pais, ciudad, aparato, hora, visitante, pagina]
+  - name: mart_paginas_30d
+    columns:
+      - name: ruta
+        data_tests: [unique, not_null]
+      - name: clasificacion
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: [Bajo volumen, Estrella, 'Oportunidad (mucho tráfico, poco interés)',
+                       Joya oculta (promociónala), Cola]
+      - name: participacion
+        data_tests:
+          - dbt_expectations.expect_column_sum_to_be_between: {min_value: 0.999, max_value: 1.001}
+      - name: tasa_no_rebote
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0, max_value: 1.0001}
+  - name: mart_dominios_mensual
+    description: Vistas por dominio y mes; detecta la IP del servidor o variantes del dominio.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [mes, host]
+    columns:
+      - name: tipo
+        data_tests:
+          - accepted_values:
+              values: [Dirección IP del servidor, Dominio principal, Variante del dominio, Otro sitio que usa tu medición]
+      - name: participacion
+        data_tests:
+          - dbt_expectations.expect_column_sum_to_be_between: {min_value: 0.999, max_value: 1.001, group_by: [mes]}
+  - name: mart_secciones_mensual
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [mes, seccion]
+    columns:
+      - name: participacion
+        data_tests:
+          - dbt_expectations.expect_column_sum_to_be_between: {min_value: 0.999, max_value: 1.001, group_by: [mes]}
+
+  # ---------- audiencia ----------
+  - name: mart_paises_30d
+    columns:
+      - {name: pais, data_tests: [unique, not_null]}
+      - name: participacion
+        data_tests:
+          - dbt_expectations.expect_column_sum_to_be_between: {min_value: 0.999, max_value: 1.001}
+      - name: tasa_engagement
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0, max_value: 1.0001}
+  - name: mart_ciudades_30d
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [pais, ciudad]
+  - name: mart_tecnologia_mensual
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [mes, dispositivo, sistema_operativo, navegador]
+    columns:
+      - name: dispositivo
+        data_tests:
+          - accepted_values: {values: [desktop, mobile, tablet, smart tv, (sin dato)]}
+      - name: participacion
+        data_tests:
+          - dbt_expectations.expect_column_sum_to_be_between: {min_value: 0.999, max_value: 1.001, group_by: [mes]}
+      - name: tasa_engagement
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0, max_value: 1.0001}
+
+  # ---------- comportamiento y retención ----------
+  - name: mart_eventos_diario
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [fecha, evento]
+  - name: mart_eventos_semanal
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [semana_inicio, evento]
+  - name: mart_horario_heatmap
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [dia_semana_num, hora]
+    columns:
+      - name: ranking_franja
+        data_tests: [not_null]
+  - name: mart_actividad_usuarios
+    columns:
+      - {name: fecha, data_tests: [unique, not_null]}
+      - name: stickiness_dau_mau
+        data_tests:
+          - dbt_between: {min: 0, max: 1.0001}
+      - name: mau
+        data_tests:
+          - dbt_utils.expression_is_true:
+              expression: ">= wau"
+              config: {where: "mau is not null and wau is not null"}
+
+exposures:
+  - name: tablero_ejecutivo
+    config: {enabled: "{{ target.name == 'ga4' }}"}
+    type: dashboard
+    maturity: medium
+    owner: {name: Marcos}
+    description: Metabase — KPIs diarios, resumen semanal y anomalías.
+    depends_on: [ref('mart_kpis_diarios'), ref('mart_ejecutivo_semanal')]
+  - name: tablero_adquisicion
+    config: {enabled: "{{ target.name == 'ga4' }}"}
+    type: dashboard
+    owner: {name: Marcos}
+    depends_on: [ref('mart_canales_mensual'), ref('mart_fuentes_30d'), ref('mart_calidad_trafico')]
+  - name: tablero_contenido
+    config: {enabled: "{{ target.name == 'ga4' }}"}
+    type: dashboard
+    owner: {name: Marcos}
+    depends_on: [ref('mart_paginas_30d'), ref('mart_secciones_mensual')]
+  - name: tablero_audiencia
+    config: {enabled: "{{ target.name == 'ga4' }}"}
+    type: dashboard
+    owner: {name: Marcos}
+    depends_on: [ref('mart_paises_30d'), ref('mart_ciudades_30d'), ref('mart_tecnologia_mensual')]
+  - name: tablero_comportamiento_retencion
+    config: {enabled: "{{ target.name == 'ga4' }}"}
+    type: dashboard
+    owner: {name: Marcos}
+    depends_on: [ref('mart_eventos_semanal'), ref('mart_actividad_usuarios')]
+  - name: tablero_ayer_y_semana
+    label: Web · ayer y últimos 7 días
+    config: {enabled: "{{ target.name == 'ga4' }}"}
+    type: dashboard
+    owner: {name: Marcos}
+    description: Tableros 6 y 7 de la web (metabase/tableros_recientes.py).
+    depends_on: [ref('mart_detalle_diario'), ref('mart_kpis_diarios'), ref('mart_actividad_usuarios'), ref('mart_eventos_diario')]

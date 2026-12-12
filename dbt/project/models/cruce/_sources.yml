@@ -1,0 +1,20 @@
+version: 2
+# La capa «cruce» une Instagram y Google Analytics. Lee los marts de cada lado (tablas en web_analytics) como
+# sources, porque cada lado se construye con su propio target (instagram / ga4) y un ref() no cruza targets.
+sources:
+  - name: ga4_marts
+    config: {enabled: "{{ target.name in ['ga4', 'instagram'] }}"}
+    schema: analytics_ga4_marts
+    tables:
+      - name: mart_kpis_diarios
+      - name: fct_trafico_diario
+      - name: mart_detalle_diario
+      - name: mart_eventos_diario
+  - name: ig_marts
+    config: {enabled: "{{ target.name in ['ga4', 'instagram'] }}"}
+    schema: analytics_instagram_marts
+    tables:
+      - name: mart_ig_perfil_diario
+      - name: mart_ig_publicaciones
+      - name: mart_ig_historias
+      - name: mart_ig_evolucion

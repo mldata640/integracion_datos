@@ -1,0 +1,37 @@
+[
+  {"name": "r_trafico_diario",
+   "dimensions": ["date","sessionDefaultChannelGroup","sessionSource","sessionMedium","sessionCampaignName"],
+   "metrics": ["sessions","totalUsers","newUsers","engagedSessions","screenPageViews","userEngagementDuration","keyEvents","eventCount"]},
+
+  {"name": "r_paginas",
+   "dimensions": ["date","hostName","pagePath","pageTitle"],
+   "metrics": ["screenPageViews","activeUsers","userEngagementDuration","eventCount"]},
+
+  {"name": "r_landing",
+   "dimensions": ["date","landingPage","sessionDefaultChannelGroup"],
+   "metrics": ["sessions","engagedSessions","newUsers","keyEvents","userEngagementDuration"]},
+
+  {"name": "r_geo",
+   "dimensions": ["date","country","city"],
+   "metrics": ["sessions","totalUsers","newUsers","engagedSessions","keyEvents"]},
+
+  {"name": "r_tecnologia",
+   "dimensions": ["date","deviceCategory","operatingSystem","browser"],
+   "metrics": ["sessions","totalUsers","engagedSessions","keyEvents","userEngagementDuration"]},
+
+  {"name": "r_eventos",
+   "dimensions": ["date","eventName"],
+   "metrics": ["eventCount","totalUsers"]},
+
+  {"name": "r_horario",
+   "dimensions": ["date","hour"],
+   "metrics": ["sessions","totalUsers","keyEvents"]},
+
+  {"name": "r_nuevos_recurrentes",
+   "dimensions": ["date","newVsReturning"],
+   "metrics": ["sessions","totalUsers","engagedSessions","keyEvents","userEngagementDuration"]},
+
+  {"name": "r_usuarios_activos",
+   "dimensions": ["date"],
+   "metrics": ["active1DayUsers","active7DayUsers","active28DayUsers"]}
+]

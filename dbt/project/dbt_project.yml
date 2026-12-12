@@ -1,0 +1,81 @@
+name: mi_proyecto
+version: "1.0.0"
+profile: mi_proyecto
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+
+# Guarda tests y estado de las fuentes para el tablero «Salud de los datos» (macros/salud.sql)
+on-run-end:
+  - "{{ registrar_salud(results) }}"
+
+vars:
+  ga4_database: mldata_ga4 # base donde Airbyte deja los reportes personalizados de GA4
+  ga4_schema: ga4          # esquema donde Airbyte deja los datos (para el demo: ga4_demo)
+  min_sesiones: 30         # umbral mínimo de sesiones para clasificar/flaggear
+  min_vistas_pagina: 5     # bajo este volumen una página no se clasifica (evita ruido de percentiles)
+  ventana_dias: 30         # ventana "actual" vs "previa" en los marts de 30d
+  usa_custom_reports: true    # Airbyte sincroniza ga4_custom_reports.json desde el 04/12/2026: activa landing, horario,
+                              # nuevos/recurrentes, eventos clave en el tráfico y WAU/MAU
+  eventos_conversion: [form_submit]   # eventos que cuentan como conversión (editable)
+  # --- Drive (metadatos) ---
+  drive_raiz_id: "{{ env_var('DRIVE_RAIZ_ID', '') }}"   # carpeta raíz de Drive (DRIVE_RAIZ_ID en dbt/.env)
+  # --- Instagram ---
+  ig_database: mldata_instagram   # base de MotherDuck donde escribe Airbyte
+  ig_schema: instagram            # esquema crudo (para el demo local: instagram_demo)
+  ig_usuario: ml.data             # perfil a analizar (el token puede ver varias páginas); '' = todos
+  ig_zona_horaria: America/Asuncion
+  ig_min_publicaciones: 3         # mínimo de publicaciones para opinar sobre un horario o hashtag
+  # --- paquetes ---
+  "dbt_date:time_zone": America/Asuncion   # lo usan los tests de dbt_expectations con fechas
+
+models:
+  mi_proyecto:
+    +materialized: view
+    # modelos de ejemplo con datos inline: solo existen en Postgres (target dev)
+    ejemplo:
+      +enabled: "{{ target.name == 'dev' }}"
+    paises:
+      +enabled: "{{ target.name == 'dev' }}"
+    paises_por_region:
+      +enabled: "{{ target.name == 'dev' }}"
+    pokeapi:
+      # solo con --target motherduck (base pokeapi)
+      +enabled: "{{ target.name == 'motherduck' }}"
+    ga4:
+      # solo con --target ga4 (base web_analytics); docs_completo=true lo suma para el DAG de dbt docs
+      +enabled: "{{ target.name == 'ga4' or var('docs_completo', false) }}"
+      staging:
+        +materialized: view
+        +schema: ga4_stg
+      intermediate:
+        +materialized: view
+        +schema: ga4_stg
+      marts:
+        +materialized: table
+        +schema: ga4_marts
+    drive:
+      # solo con --target demo: metadatos de la carpeta de proyectos (base mldata_demo)
+      +enabled: "{{ target.name == 'demo' }}"
+      staging:
+        +materialized: view
+        +schema: drive_stg
+      marts:
+        +materialized: table
+        +schema: drive_marts
+    cruce:
+      # Instagram + web sobre una fecha común. Vistas: siempre muestran lo último de los dos lados, sin importar
+      # cuál de los dos flujos corrió último. Se crean con --target ga4 (o instagram).
+      +enabled: "{{ target.name in ['ga4', 'instagram'] }}"
+      +materialized: view
+      +schema: cruce
+    instagram:
+      # --target instagram (MotherDuck, base web_analytics) o ig_local (prueba con datos sintéticos)
+      # docs_completo=true: Instagram y GA4 en un mismo `dbt docs generate` (DAG completo)
+      +enabled: "{{ target.name in ['instagram', 'ig_local'] or var('docs_completo', false) }}"
+      staging:
+        +materialized: view
+        +schema: instagram_stg
+      marts:
+        +materialized: table
+        +schema: instagram_marts

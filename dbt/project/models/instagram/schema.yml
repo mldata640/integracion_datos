@@ -1,0 +1,221 @@
+version: 2
+
+# Convenciones de los tests:
+#   - grano: cada modelo declara qué columnas identifican una fila (dbt_utils.unique_combination_of_columns).
+#   - métricas de Meta (alcance, me gusta, seguidores…) nunca negativas.
+#   - las tasas de interacción solo se acotan por abajo: una misma persona puede dar me gusta,
+#     comentar y guardar, así que interacciones / alcance puede pasar de 1.
+#   - recencia (aviso): los datos diarios tienen fecha reciente.
+
+models:
+  # ---------- staging ----------
+  - name: stg_ig__cuenta
+    columns:
+      - {name: cuenta_id, data_tests: [unique, not_null]}
+      - {name: usuario, data_tests: [not_null]}
+      - name: seguidores
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+
+  - name: stg_ig__cuenta_diaria
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [cuenta_id, fecha]
+      - dbt_utils.recency:
+          datepart: day
+          field: fecha
+          interval: 3
+          config: {severity: warn}
+    columns:
+      - {name: fecha, data_tests: [not_null]}
+      - name: alcance
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+      - name: nuevos_seguidores
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+
+  - name: stg_ig__perfil_snapshots
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [cuenta_id, fecha]
+
+  - name: stg_ig__publicaciones
+    columns:
+      - {name: publicacion_id, data_tests: [unique, not_null]}
+      - {name: publicado_en, data_tests: [not_null]}
+      - name: cuenta_id
+        data_tests:
+          - not_null
+          - relationships: {to: ref('stg_ig__cuenta'), field: cuenta_id}
+      - name: formato
+        data_tests:
+          - accepted_values: {values: [Reel, Carrusel, Imagen, Video, Otro]}
+      - name: hora
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0, max_value: 23}
+      - name: dia_semana
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 1, max_value: 7}
+
+  - name: stg_ig__publicaciones_snapshots
+    description: Una foto por publicación y día de sincronización.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [publicacion_id, fecha_foto]
+    columns:
+      - name: publicacion_id
+        data_tests:
+          - relationships: {to: ref('stg_ig__publicaciones'), field: publicacion_id}
+      - name: alcance
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+
+  - name: stg_ig__historias
+    columns:
+      - {name: historia_id, data_tests: [unique, not_null]}
+
+  - name: stg_ig__audiencia
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [cuenta_id, desglose, categoria]
+    columns:
+      - name: desglose
+        data_tests:
+          - accepted_values: {values: ['age,gender', city, country]}
+
+  - name: stg_ig__seguidores_online
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [cuenta_id, momento]
+    columns:
+      - name: hora
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0, max_value: 23}
+
+  # ---------- marts ----------
+  - name: mart_ig_fecha_ref
+    data_tests:
+      - dbt_expectations.expect_table_row_count_to_equal: {value: 1}
+    columns:
+      - {name: fecha_ref, data_tests: [not_null]}
+
+  - name: mart_ig_perfil
+    columns:
+      - {name: cuenta_id, data_tests: [unique, not_null]}
+
+  - name: mart_ig_publicaciones
+    description: Una fila por publicación con métricas acumuladas y diagnóstico.
+    data_tests:
+      - dbt_expectations.expect_table_row_count_to_be_between: {min_value: 1}
+    columns:
+      - {name: publicacion_id, data_tests: [unique, not_null]}
+      - name: interacciones
+        data_tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+      - name: alcance
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+      - name: tasa_interaccion
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+      - name: dias_publicada
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+      - name: diagnostico
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: [métricas incompletas, sin métricas, muy reciente, estrella,
+                       'mucho alcance, poca interacción', joya oculta, floja, normal]
+
+  - name: mart_ig_evolucion
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [publicacion_id, fecha_foto]
+    columns:
+      - name: dia_de_vida
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+
+  - name: mart_ig_perfil_diario
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [cuenta_id, fecha]
+    columns:
+      - {name: fecha, data_tests: [not_null]}
+      - name: alcance
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+
+  - name: mart_ig_kpis_30d
+    columns:
+      - {name: cuenta_id, data_tests: [unique, not_null]}
+      - name: tasa_interaccion
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+
+  - name: mart_ig_mensual
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [cuenta_id, mes, formato]
+    columns:
+      - name: publicaciones
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 1}
+
+  - name: mart_ig_formatos
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [cuenta_id, formato]
+    columns:
+      - name: tasa_interaccion
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+
+  - name: mart_ig_hashtags
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [cuenta_id, hashtag]
+    columns:
+      - name: hashtag
+        data_tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_match_regex: {regex: "^#"}
+
+  - name: mart_ig_horario
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [cuenta_id, dia_semana, franja_inicio]
+    columns:
+      - name: franja_inicio
+        data_tests:
+          - accepted_values: {values: [0, 3, 6, 9, 12, 15, 18, 21], quote: false}
+
+  - name: mart_ig_seguidores_online
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [cuenta_id, dia_semana, hora]
+
+  - name: mart_ig_historias
+    columns:
+      - {name: historia_id, data_tests: [unique, not_null]}
+
+  - name: mart_ig_audiencia
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [cuenta_id, dimension, categoria]
+    columns:
+      - name: dimension
+        data_tests:
+          - not_null
+          - accepted_values: {values: [país, ciudad, edad, género, edad y género]}
+      - name: seguidores
+        data_tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+      - name: participacion
+        data_tests:
+          - dbt_expectations.expect_column_sum_to_be_between:
+              {min_value: 0.999, max_value: 1.001, group_by: [cuenta_id, dimension]}

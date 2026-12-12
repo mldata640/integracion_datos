@@ -1,0 +1,11 @@
+#!/bin/bash
+set -e
+# Rol limitado para dbt + esquemas: raw (Airbyte escribe aquí) y analytics (dbt escribe aquí)
+psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" <<SQL
+CREATE ROLE ${DBT_USER} LOGIN PASSWORD '${DBT_PASSWORD}';
+CREATE SCHEMA raw;
+CREATE SCHEMA analytics AUTHORIZATION ${DBT_USER};
+GRANT USAGE ON SCHEMA raw TO ${DBT_USER};
+ALTER DEFAULT PRIVILEGES IN SCHEMA raw GRANT SELECT ON TABLES TO ${DBT_USER};
+GRANT CONNECT ON DATABASE ${POSTGRES_DB} TO ${DBT_USER};
+SQL

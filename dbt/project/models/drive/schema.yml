@@ -1,0 +1,122 @@
+version: 2
+
+# Convenciones de los tests:
+#   - grano: cada mart declara qué combinación de columnas identifica una fila (dbt_utils).
+#   - rangos y sumas: dbt_expectations. Tamaños y conteos nunca negativos.
+#   - etiquetas: accepted_values sobre los textos que muestran los tableros (si cambia el CASE, falla).
+
+models:
+  - name: stg_drive__elementos
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [extraido_en, elemento_id]
+    columns:
+      - {name: elemento_id, data_tests: [not_null]}
+      - {name: extraido_en, data_tests: [not_null]}
+      - name: bytes
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+
+  - name: int_drive__rutas
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [extraido_en, elemento_id]
+    columns:
+      - {name: ruta, data_tests: [not_null]}
+      - {name: proyecto, data_tests: [not_null]}
+
+  - name: mart_drive_archivos
+    description: Un archivo por fila (última foto).
+    data_tests:
+      - dbt_expectations.expect_table_row_count_to_be_between: {min_value: 1}
+    columns:
+      - name: elemento_id
+        data_tests: [unique, not_null]
+      - name: proyecto
+        data_tests:
+          - not_null
+          - relationships: {to: ref('mart_drive_proyectos'), field: proyecto}
+      - {name: ruta, data_tests: [unique, not_null]}
+      - {name: enlace, data_tests: [not_null]}
+      - name: nivel
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 2}
+      - name: categoria
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: [Imagen, Video, Audio, PDF, Datos CSV, Hoja de cálculo, Presentación,
+                       Documento, Código y notebooks, Página HTML, Otros]
+      - name: visibilidad
+        data_tests:
+          - accepted_values: {values: [PRIVATE, SHARED]}
+      - name: bytes
+        data_tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+      - name: dias_sin_modificar
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+
+  - name: mart_drive_proyectos
+    columns:
+      - name: proyecto
+        data_tests: [unique, not_null]
+      - name: archivos
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 1}
+      - name: mb_sobrante
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+
+  - name: mart_drive_fotos
+    description: Archivos y MB por proyecto en cada foto.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [foto_tomada, proyecto]
+    columns:
+      - name: archivos
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 1}
+
+  - name: mart_drive_resumen
+    data_tests:
+      - dbt_expectations.expect_table_row_count_to_equal: {value: 1}
+      - dbt_utils.expression_is_true:
+          expression: "archivos <= elementos and carpetas <= elementos"
+
+  - name: mart_drive_cambios
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [extraido_en, elemento_id]
+    columns:
+      - name: cambio
+        data_tests:
+          - not_null
+          - accepted_values: {values: [Nuevo, Movido o renombrado, Modificado, Ya no está]}
+
+  - name: mart_drive_duplicados
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [grupo, elemento_id]
+    columns:
+      - {name: elemento_id, data_tests: [not_null]}
+      - name: copias
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 2}
+      - name: mb_sobrante
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+
+  - name: mart_drive_versiones
+    columns:
+      - name: elemento_id
+        data_tests:
+          - not_null
+          - relationships: {to: ref('mart_drive_archivos'), field: elemento_id}
+      - name: tipo
+        data_tests:
+          - accepted_values: {values: ['Mismo nombre, distinto tamaño', 'Nombres parecidos']}
+      - name: archivos_en_familia
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 2}

@@ -1,0 +1,45 @@
+mi_proyecto:
+  target: dev
+  outputs:
+    dev:
+      type: postgres
+      host: "{{ env_var('DBT_HOST') }}"
+      port: 5432
+      user: "{{ env_var('DBT_USER') }}"
+      password: "{{ env_var('DBT_PASSWORD') }}"
+      dbname: "{{ env_var('POSTGRES_DB') }}"
+      schema: analytics
+      threads: 4
+    motherduck:
+      type: duckdb
+      path: "md:{{ env_var('MOTHERDUCK_DB') }}"
+      schema: analytics
+      threads: 4
+      # el token se toma de la variable de entorno MOTHERDUCK_TOKEN
+    ga4:
+      # Google Analytics: dbt escribe en la base web_analytics (separada de pokeapi)
+      type: duckdb
+      path: "md:{{ env_var('MOTHERDUCK_DB_GA4', 'web_analytics') }}"
+      schema: analytics
+      threads: 4
+    instagram:
+      # Instagram: lee mldata_instagram (Airbyte) y escribe en web_analytics
+      type: duckdb
+      path: "md:{{ env_var('MOTHERDUCK_DB_GA4', 'web_analytics') }}"
+      schema: analytics
+      threads: 4
+    demo:
+      # Metadatos de Google Drive: lee y escribe en la base mldata_demo
+      type: duckdb
+      path: "md:mldata_demo"
+      schema: analytics
+      threads: 4
+    ig_local:
+      # Prueba sin tocar MotherDuck: archivos DuckDB locales con datos sintéticos
+      type: duckdb
+      path: target/ig_local/web_analytics.duckdb
+      attach:
+        - path: target/ig_local/mldata_instagram.duckdb
+          alias: mldata_instagram
+      schema: analytics
+      threads: 1

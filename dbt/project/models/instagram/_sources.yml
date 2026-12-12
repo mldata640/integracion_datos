@@ -1,0 +1,24 @@
+version: 2
+sources:
+  - name: instagram
+    description: >
+      Streams del conector source-instagram de Airbyte (Graph API de Meta). Todos en modo append
+      salvo user_insights (incremental): así se acumula historia que Instagram no conserva.
+    database: "{{ var('ig_database') }}"
+    schema: "{{ var('ig_schema') }}"
+    config:
+      enabled: "{{ target.type == 'duckdb' }}"
+    # Airbyte sincroniza cada 12 h. Si se corta (p. ej. venció el token de Meta) se pierde historia
+    # que Instagram no guarda, así que el aviso salta pronto.
+    loaded_at_field: _airbyte_extracted_at
+    freshness:
+      warn_after: {count: 26, period: hour}
+      error_after: {count: 72, period: hour}
+    tables:
+      - name: users
+      - name: media
+      - name: media_insights
+      - name: user_insights
+      - name: user_lifetime_insights
+      - name: stories
+      - name: story_insights

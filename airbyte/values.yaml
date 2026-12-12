@@ -1,0 +1,26 @@
+# Valores de Helm para Airbyte (abctl). Aplicar con:
+#   airbyte/bin/abctl local install --values airbyte/values.yaml
+# Pasarlo SIEMPRE en cada reinstalación: abctl no recuerda los valores anteriores.
+global:
+  jobs:
+    resources:
+      limits:            # ya estaba en la instalación original
+        cpu: "3"
+        memory: 4Gi
+  workloads:
+    resources:
+      # 2026-12-04: con «true», Airbyte asigna a los conectores de bases de datos (p. ej. MySQL) recursos de
+      # servidor grande: la sincronización pedía 4 CPU y esta máquina tiene 4, así que nunca arrancaba.
+      useConnectorResourceDefaults: false
+      # Airbyte 2.5 además aplica a las bases de datos una regla propia (orquestador 2 CPU, origen 1, destino 1)
+      # que solo se pisa con estos pedidos globales. 0,5 + 0,5 + 0,5 = 1,5 CPU por sincronización.
+      mainContainer:
+        cpu:
+          request: "0.5"
+      replication:
+        cpu:
+          request: "0.5"
+# Aplicado en vivo el 2026-12-04 editando el configmap airbyte-abctl-airbyte-env
+# (CONNECTOR_SPECIFIC_RESOURCE_DEFAULTS_ENABLED, JOB_MAIN_CONTAINER_CPU_REQUEST, REPLICATION_ORCHESTRATOR_CPU_REQUEST)
+# y reiniciando server, worker y workload-launcher, porque `abctl local install` falla con
+# «permission denied» sobre ~/.airbyte/abctl/data/airbyte-volume-db/pgdata/PG_VERSION (hace falta sudo).

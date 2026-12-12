@@ -1,0 +1,72 @@
+name: prefect_stack
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - prefect_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  server:
+    image: prefecthq/prefect:${PREFECT_VERSION}
+    restart: unless-stopped
+    command: prefect server start --host 0.0.0.0
+    environment:
+      PREFECT_API_DATABASE_CONNECTION_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      PREFECT_UI_API_URL: http://localhost:4200/api
+      PREFECT_SERVER_ANALYTICS_ENABLED: "false"
+    ports:
+      - "127.0.0.1:4200:4200"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:4200/api/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  worker:
+    # Prefect + dbt 1.9 (dbt-duckdb) + prefect-dbt/httpx/dotenv: ver Dockerfile.worker
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+      args:
+        PREFECT_VERSION: ${PREFECT_VERSION}
+    image: prefect-worker:3.9.6
+    restart: unless-stopped
+    command: prefect worker start --pool local-pool --type process
+    # mismo uid que el dueño de los proyectos: lee los .env (chmod 600) y no deja archivos de root
+    user: "1000:1000"
+    environment:
+      PREFECT_API_URL: http://server:4200/api
+      HOME: /tmp
+      PREFECT_HOME: /tmp/.prefect
+      DBT_SEND_ANONYMOUS_USAGE_STATS: "False"
+      DO_NOT_TRACK: "1"
+      AIRBYTE_URL: http://host.docker.internal:8000
+      AIRBYTE_CLIENT_ID: ${AIRBYTE_CLIENT_ID}
+      AIRBYTE_CLIENT_SECRET: ${AIRBYTE_CLIENT_SECRET}
+    extra_hosts:
+      # Airbyte (abctl) publica el puerto 8000 en el host
+      - "host.docker.internal:host-gateway"
+    working_dir: /opt/prefect/flows
+    volumes:
+      - ./flows:/opt/prefect/flows
+      - ../maven:/opt/maven
+      - ../dbt:/opt/dbt           # proyecto dbt (mi_proyecto) y su .env
+    depends_on:
+      server:
+        condition: service_healthy
+
+volumes:
+  prefect_pg:

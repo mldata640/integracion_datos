@@ -1,0 +1,19 @@
+version: 2
+models:
+  - name: ejemplo
+    description: Modelo mínimo de prueba.
+  - name: paises
+    description: Países de ejemplo (datos inline).
+    columns:
+      - name: id
+        description: Identificador único.
+        data_tests: [unique, not_null]
+      - name: nombre
+        description: Nombre del país.
+      - name: poblacion_millones
+        description: Población en millones.
+  - name: paises_por_region
+    description: Agregado de población por región, construido sobre `paises`.
+    columns:
+      - name: region
+        data_tests: [unique, not_null]

@@ -1,0 +1,46 @@
+version: 2
+sources:
+  - name: ga4
+    description: >
+      Reportes personalizados de Google Analytics 4 cargados por Airbyte en MotherDuck.
+      El esquema se controla con la var `ga4_schema` (ga4 = real, ga4_demo = datos sintéticos).
+    database: "{{ var('ga4_database') }}"
+    schema: "{{ var('ga4_schema') }}"
+    config:
+      enabled: "{{ target.type == 'duckdb' }}"
+    loaded_at_field: _airbyte_extracted_at
+    freshness:
+      warn_after: {count: 36, period: hour}
+      error_after: {count: 72, period: hour}
+    tables:
+      - name: r_trafico_diario
+      - name: r_paginas
+      - name: r_landing
+      - name: r_geo
+      - name: r_tecnologia
+      - name: r_eventos
+      - name: r_horario
+      - name: r_nuevos_recurrentes
+      - name: r_usuarios_activos
+
+  - name: ga4_std
+    description: >
+      Streams ESTÁNDAR de Airbyte con datos REALES de GA4 (base mldata_ga4). Columnas en minúsculas,
+      fechas 'YYYYMMDD'. No traen canal agrupado, eventos clave ni título de página.
+    database: mldata_ga4
+    schema: ga4
+    config:
+      enabled: "{{ target.type == 'duckdb' }}"
+    # Airbyte sincroniza una vez al día: aviso si pasa más de un día y medio, error a los 3 días.
+    loaded_at_field: _airbyte_extracted_at
+    freshness:
+      warn_after: {count: 36, period: hour}
+      error_after: {count: 72, period: hour}
+    tables:
+      - name: traffic_acquisition_session_source_medium_report
+      - name: traffic_sources
+      - name: pages
+      - name: locations
+      - name: devices
+      - name: events_report
+      - name: daily_active_users

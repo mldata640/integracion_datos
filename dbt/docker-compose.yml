@@ -1,0 +1,130 @@
+name: dbt_stack
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      DBT_USER: ${DBT_USER}
+      DBT_PASSWORD: ${DBT_PASSWORD}
+      DRIVE_RAIZ_ID: ${DRIVE_RAIZ_ID:-}
+    ports:
+      - "127.0.0.1:5435:5432"      # solo accesible desde esta máquina
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [default, kind]       # kind: para que Airbyte (abctl) lo alcance
+
+  dbt:
+    build: .
+    image: dbt-multi:1.9
+    profiles: ["tools"]             # no arranca con 'up'; se usa con 'run'
+    user: "1000:1000"
+    working_dir: /usr/app/dbt
+    environment:
+      DBT_PROFILES_DIR: /profiles
+      DBT_HOST: postgres
+      DBT_USER: ${DBT_USER}
+      DBT_PASSWORD: ${DBT_PASSWORD}
+      DRIVE_RAIZ_ID: ${DRIVE_RAIZ_ID:-}
+      POSTGRES_DB: ${POSTGRES_DB}
+      DBT_SEND_ANONYMOUS_USAGE_STATS: "False"
+      MOTHERDUCK_TOKEN: ${MOTHERDUCK_TOKEN:-}
+      MOTHERDUCK_DB: ${MOTHERDUCK_DB:-my_db}
+      MOTHERDUCK_DB_GA4: ${MOTHERDUCK_DB_GA4:-web_analytics}
+    volumes:
+      - ./project:/usr/app/dbt
+      - ./profiles:/profiles:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  docs:
+    image: dbt-multi:1.9
+    restart: unless-stopped
+    user: "1000:1000"
+    working_dir: /usr/app/dbt
+    entrypoint: ["dbt"]
+    command: ["docs", "serve", "--host", "0.0.0.0", "--port", "8080", "--no-browser"]
+    environment:
+      DBT_PROFILES_DIR: /profiles
+      DBT_HOST: postgres
+      DBT_USER: ${DBT_USER}
+      DBT_PASSWORD: ${DBT_PASSWORD}
+      DRIVE_RAIZ_ID: ${DRIVE_RAIZ_ID:-}
+      POSTGRES_DB: ${POSTGRES_DB}
+      DBT_SEND_ANONYMOUS_USAGE_STATS: "False"
+    ports:
+      - "127.0.0.1:8081:8080"
+    volumes:
+      - ./project:/usr/app/dbt
+      - ./profiles:/profiles:ro
+
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD}
+      PGADMIN_CONFIG_SERVER_MODE: "True"
+    ports:
+      - "127.0.0.1:5050:80"
+    volumes:
+      - pgadmin:/var/lib/pgadmin
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  metabase:
+    # Imagen Debian con el driver DuckDB/MotherDuck incluido (la oficial Alpine no lo soporta)
+    image: ghcr.io/motherduckdb/metabase-duckdb:latest
+    restart: unless-stopped
+    environment:
+      motherduck_token: ${MOTHERDUCK_TOKEN:-}     # lo lee la extensión de MotherDuck
+      MB_DB_TYPE: postgres                         # config de Metabase en tu Postgres (db 'metabase')
+      MB_DB_HOST: postgres
+      MB_DB_PORT: "5432"
+      MB_DB_DBNAME: metabase
+      MB_DB_USER: ${POSTGRES_USER}
+      MB_DB_PASS: ${POSTGRES_PASSWORD}
+    # sin puerto propio: se entra por el servicio `web` (puerto 3000, red interna)
+    expose: ["3000"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    # Publica Metabase en la red interna (http://<ip-del-servidor>:3000) y sirve las cabeceras en /brand/
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    ports:
+      - "0.0.0.0:3000:80"
+    volumes:
+      - ./proxy/metabase.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./metabase/brand/img:/usr/share/nginx/brand:ro
+    depends_on: [metabase]
+
+  brand:
+    # Cabeceras de marca en localhost:8082 (heredado; los tableros ya las toman de /brand/ vía `web`)
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8082:80"
+    volumes:
+      - ./metabase/brand/img:/usr/share/nginx/html:ro
+
+volumes:
+  pgdata:
+  pgadmin:
+
+networks:
+  kind:
+    external: true

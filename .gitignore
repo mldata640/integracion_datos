@@ -1,0 +1,25 @@
+# Secretos: nunca al repositorio (usar los .env.example como plantilla)
+.env
+*.env
+!*.env.example
+
+# Proyecto aparte con su propio git
+maven/
+
+# Binarios, logs y artefactos generados
+airbyte/bin/
+airbyte/install.log
+__pycache__/
+*.pyc
+dbt/project/target/
+dbt/project/logs/
+dbt/project/dbt_packages/
+logs/
+*.duckdb
+*.duckdb.wal
+
+# Datos y respaldos locales
+dbt/drive_snapshots/
+dbt/metabase/backup/
+.DS_Store
+venv/

@@ -1,0 +1,11 @@
+version: 2
+sources:
+  - name: pokeapi
+    description: Datos de PokeAPI cargados por Airbyte en MotherDuck (solo target motherduck)
+    config:
+      enabled: "{{ target.type == 'duckdb' }}"
+    database: pokeapi
+    schema: main
+    tables:
+      - name: pokemon
+      - name: pokemon_detail

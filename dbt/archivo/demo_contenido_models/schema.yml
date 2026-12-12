@@ -1,0 +1,30 @@
+version: 2
+models:
+  - name: stg_demo__filas
+    columns:
+      - name: conjunto
+        tests:
+          - accepted_values:
+              values: [listas, interaccion, contactos, publicaciones, preguntas, inscripcion_2024, capacitacion_2017, encuesta_candidatos_2022, registro_2018]
+  - name: stg_demo__interaccion
+    columns:
+      - name: usuario_id
+        tests: [unique, not_null]
+  - name: stg_demo__contactos
+    columns:
+      - name: contacto_id
+        tests: [unique, not_null]
+  - name: mart_demo_publicaciones
+    columns:
+      - name: publicacion_id
+        tests: [unique, not_null]
+      - name: fecha
+        tests: [not_null]
+  - name: mart_demo_inventario
+    columns:
+      - name: conjunto
+        tests: [unique, not_null]
+  - name: mart_demo_preguntas
+    columns:
+      - name: pregunta_id
+        tests: [unique, not_null]

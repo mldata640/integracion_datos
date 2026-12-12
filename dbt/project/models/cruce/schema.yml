@@ -1,0 +1,41 @@
+version: 2
+models:
+  - name: dim_fecha
+    description: Dimensión común de fecha (un día por fila, hora de Paraguay) para unir Instagram y la web.
+    columns:
+      - name: fecha
+        data_tests: [unique, not_null]
+  - name: fct_cruce_diario
+    description: Un día por fila con Instagram (ig_*) y web (web_*), incluidas las visitas a la web que llegan desde Instagram.
+    columns:
+      - name: fecha
+        data_tests:
+          - unique
+          - not_null
+          - relationships: {to: ref('dim_fecha'), field: fecha}
+      - name: parte_web_desde_ig
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between: {min_value: 0, max_value: 1.0001}
+  - name: fct_cruce_horario
+    description: Hora por hora, publicaciones e historias de Instagram y visitas totales a la web.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [fecha, hora]
+  - name: fct_cruce_eventos
+    description: Línea de tiempo común de Instagram y la web; `plataforma` indica de cuál viene cada fila.
+    columns:
+      - name: fecha
+        data_tests:
+          - not_null
+          - relationships: {to: ref('dim_fecha'), field: fecha}
+      - name: plataforma
+        data_tests:
+          - accepted_values: {values: [Instagram, Web]}
+exposures:
+  - name: tablero_instagram_y_web
+    label: Instagram + web · el día y una semana antes
+    config: {enabled: "{{ target.name in ['ga4', 'instagram'] }}"}
+    type: dashboard
+    owner: {name: Marcos}
+    description: Tablero que cruza Instagram y la web sobre la fecha común (metabase/tablero_cruce.py).
+    depends_on: [ref('dim_fecha'), ref('fct_cruce_diario'), ref('fct_cruce_horario'), ref('fct_cruce_eventos')]

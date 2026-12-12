@@ -1,0 +1,8 @@
+version: 2
+sources:
+  - name: gdrive
+    database: mldata_demo
+    schema: raw_gdrive
+    description: CSV de Google Drive cargados por Airbyte, todos apilados en una sola tabla.
+    tables:
+      - name: csv_crudos

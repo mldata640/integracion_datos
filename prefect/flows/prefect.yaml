@@ -1,0 +1,40 @@
+# Despliegues de los flujos de ML DATA (código en esta carpeta, montada en el worker en /opt/prefect/flows).
+# Registrar/actualizar (desde ../prefect):
+#   docker compose exec -w /opt/prefect/flows worker prefect --no-prompt deploy --all
+name: mldata
+prefect-version: 3.9.6
+
+pull:
+  - prefect.deployments.steps.set_working_directory:
+      directory: /opt/prefect/flows
+
+deployments:
+  - name: instagram-12h
+    description: "@ml.data: token de Meta → Airbyte → MotherDuck → dbt (marts de Instagram para Metabase)"
+    entrypoint: instagram.py:instagram
+    schedules:
+      # mismo horario que tenía la conexión en Airbyte (11:00 y 23:00 UTC = 08:00 y 20:00 en Buenos Aires)
+      - cron: "0 11,23 * * *"
+        timezone: UTC
+    work_pool:
+      name: local-pool
+
+  - name: drive-diario
+    description: "Metadatos de Drive (Clientes_Proyectos): Airbyte → MotherDuck (mldata_demo) → dbt (marts de Drive)"
+    entrypoint: drive.py:drive
+    schedules:
+      # mismo horario que tenía la conexión en Airbyte (11:00 UTC = 08:00 en Buenos Aires)
+      - cron: "0 11 * * *"
+        timezone: UTC
+    work_pool:
+      name: local-pool
+
+  - name: ga4-diario
+    description: "GA4 del sitio: Airbyte → MotherDuck (mldata_ga4) → dbt (marts de GA4 en web_analytics)"
+    entrypoint: ga4.py:ga4
+    schedules:
+      # la conexión sincronizaba cada 24 h (~02:47 UTC): 03:00 UTC = 00:00 en Buenos Aires
+      - cron: "0 3 * * *"
+        timezone: UTC
+    work_pool:
+      name: local-pool
