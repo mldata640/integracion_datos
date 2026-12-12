@@ -33,7 +33,7 @@ models:
           - accepted_values: {values: [Instagram, Web]}
 exposures:
   - name: tablero_instagram_y_web
-    label: Instagram + web · el día y una semana antes
+    label: Instagram + web · el día o el período que elijas
     config: {enabled: "{{ target.name in ['ga4', 'instagram'] }}"}
     type: dashboard
     owner: {name: Marcos}
