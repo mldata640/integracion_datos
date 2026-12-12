@@ -206,46 +206,72 @@ COLOR_PLAT = [
 
 
 # ---------------------------------------------------------------- tarjetas
-card("c_estado", "Qué período estás viendo",
-     ayuda("el período elegido con el filtro «Período» y el período con el que se compara.",
-           "si elegís menos de 7 días se compara con los mismos días de la semana anterior; si elegís 7 o más, con el mismo largo justo antes. Con el filtro vacío se muestra ayer.",
-           "cambiá el filtro para mirar cualquier día, una semana, un mes o un rango a medida."),
+def corto(col):
+    return f"strftime({col}, '%d/%m')"
+
+
+card("c_periodo", "Período elegido",
+     ayuda("el día o los días que elegiste con el filtro «Período».",
+           "con el filtro vacío se muestra ayer (o el último día con datos completos).",
+           "cambiá el filtro para mirar un día, una semana, un mes o un rango a medida."),
      "scalar", f"""with {P}
-        select case when p.n = 1 then 'Estás viendo el ' || {nombre_dia('p.ini')} || ' y lo comparás con el ' || {nombre_dia('p.cini')}
-                                      || ' (el mismo día de la semana anterior)'
-                    else 'Estás viendo del ' || {nombre_dia('p.ini')} || ' al ' || {nombre_dia('p.fin')} || ' (' || p.n || ' días)'
-                         || ' y lo comparás con el ' || {nombre_dia('p.cini')} || ' al ' || {nombre_dia('p.cfin')}
-                         || case when p.n < 7 then ' (los mismos días de la semana anterior)' else ' (los ' || p.n || ' días anteriores)' end
-               end
-               || case when p.ini is null then ' · el período elegido no tiene días'
-                       when p.fin > (select max(fecha) from {X}.fct_cruce_diario where web_visitas is not null)
-                       then ' · todavía no llegaron los datos de la web de los últimos días'
-                       when p.fin > (select max(fecha) from {X}.fct_cruce_diario where ig_alcance is not null)
-                       then ' · Instagram todavía no informó el alcance de los últimos días'
-                       when p.vacio and p.fin < {HOY} - 1 then ' · ayer todavía no tiene datos completos: se muestra el último día con datos'
-                       else '' end as valor from p""")
+        select case when p.ini is null then 'Sin días'
+                    when p.n = 1 then {nombre_dia('p.ini', largo=False)}
+                    else {corto('p.ini')} || ' al ' || {corto('p.fin')} || ' · ' || p.n || ' días' end as valor from p""")
 
-card("c_veredicto", "En una línea",
-     ayuda("cuántos de los indicadores del termómetro están bien, normales, a mirar o mal en el período.",
-           "solo cuenta los que tienen datos suficientes. «Lo más flojo» nombra los que están en «Mal».",
-           "empezá por los que están en «Mal»: el termómetro de abajo dice qué número se espera."),
-     "scalar", f"""with {P}, {AGG}, {KPI_CTE}
-        select 'De ' || count(*) filter (where estado in ('Bien', 'Normal', 'A mirar', 'Mal')) || ' indicadores con datos suficientes: '
-               || count(*) filter (where estado = 'Bien') || ' bien, ' || count(*) filter (where estado = 'Normal') || case when count(*) filter (where estado = 'Normal') = 1 then ' normal, ' else ' normales, ' end
-               || count(*) filter (where estado = 'A mirar') || ' a mirar y ' || count(*) filter (where estado = 'Mal') || ' mal.'
-               || coalesce(' Lo más flojo: ' || array_to_string((list(indicador order by n) filter (where estado = 'Mal'))[1:3], ', ')
-                           || case when count(*) filter (where estado = 'Mal') > 3
-                                   then ' y ' || (count(*) filter (where estado = 'Mal') - 3) || ' más' else '' end || '.', '')
-               as valor from kpi""")
+card("c_compara", "Se compara con",
+     ayuda("el período contra el que se comparan todas las flechas y el termómetro.",
+           "si elegís menos de 7 días, son los mismos días de la semana anterior (lunes con lunes); si elegís 7 o más, el mismo largo justo antes.",
+           "si la comparación cae en días raros (feriados, una campaña), tenelo en cuenta al leer las flechas."),
+     "scalar", f"""with {P}
+        select case when p.ini is null then '—'
+                    when p.n = 1 then {nombre_dia('p.cini', largo=False)}
+                    else {corto('p.cini')} || ' al ' || {corto('p.cfin')} end
+               || case when p.n < 7 then ' · semana antes' else '' end as valor from p""")
+
+card("c_datos", "¿Están todos los datos?",
+     ayuda("si las dos fuentes ya informaron todos los días del período.",
+           "Instagram completa el alcance de un día durante las 24-48 h siguientes y GA4 puede ajustar sus números al día siguiente.",
+           "si dice que falta algo, mirá ese día de nuevo mañana o revisá «Salud de los datos»."),
+     "scalar", f"""with {P}
+        select case when p.ini is null then 'Período sin días'
+                    when p.fin > (select max(fecha) from {X}.fct_cruce_diario where web_visitas is not null) then 'Falta la web'
+                    when p.fin > (select max(fecha) from {X}.fct_cruce_diario where ig_alcance is not null) then 'Falta Instagram'
+                    when p.fin >= {HOY} then 'Hoy está en curso'
+                    when p.vacio and p.fin < {HOY} - 1 then 'Ayer aún sin datos'
+                    else 'Completos' end as valor from p""")
 
 
-def comparado(key, name, mide, expr, porcentaje=False, minimo_txt="con números chicos, una diferencia de 1 o 2 no es una tendencia."):
-    s = {"scalar.field": name, "scalar.comparisons": [{"id": "anterior", "type": "previousValue"}]}
+def conteo(key, titulo, estado, explicacion, hacer):
+    card(key, titulo,
+         ayuda(f"cuántos de los indicadores del termómetro están en «{estado}» en el período.", explicacion, hacer),
+         "scalar", f"""with {P}, {AGG}, {KPI_CTE} select count(*) filter (where estado = '{estado}') as valor from kpi""")
+
+
+conteo("c_n_bien", "Indicadores en verde", "Bien", "son los que mejoraron o superan la referencia.", "repetí lo que hiciste en el período.")
+conteo("c_n_normal", "Indicadores normales", "Normal", "están dentro de lo esperable.", "no hace falta actuar.")
+conteo("c_n_mirar", "Indicadores a mirar", "A mirar", "empeoran o están flojos, sin ser graves.", "vigilalos en el próximo período.")
+conteo("c_n_mal", "Indicadores en rojo", "Mal", "cayeron mucho o están lejos de la referencia. Los «Pocos datos» no se cuentan.",
+       "buscalos en el termómetro (filas en rojo) y empezá por ahí.")
+
+
+def comparado(key, name, mide, expr, porcentaje=False, minimo_txt="con números chicos, una diferencia de 1 o 2 no es una tendencia.",
+              semana_si_corto=False):
+    """Número del período con flecha contra el período de comparación (columna «Comparación»).
+    semana_si_corto: si el período tiene menos de 7 días, usa los 7 días que terminan en él (para tasas que necesitan publicaciones)."""
+    s = {"scalar.field": name,
+         "scalar.comparisons": [{"id": "anterior", "type": "anotherColumn", "column": "Comparación", "label": "comparación"}],
+         "column_settings": {'["name","Desde"]': {"date_style": "D/M/YYYY"}}}
     if porcentaje:
-        s["column_settings"] = pct(name, dec=1)
-    card(key, name, ayuda(mide, "el número es el del período elegido; la flecha lo compara con el período de comparación (verde sube, rojo baja). Sin flecha = falta el dato de alguno de los dos.",
+        s["column_settings"].update(pct(name, dec=1))
+        s["column_settings"].update(pct("Comparación", dec=1))
+    wa, wb = ("case when (select n from p) < 7 then 3 else 1 end", "case when (select n from p) < 7 then 4 else 2 end") \
+        if semana_si_corto else ("1", "2")
+    card(key, name, ayuda(mide, "el número grande es el del período elegido; debajo, la flecha lo compara con el período de comparación (verde sube, rojo baja). «N/A» = el período de comparación no tiene ese dato.",
                           minimo_txt),
-         "smartscalar", f"""with {P}, {AGG} select desde as "Desde", {expr} as "{name}" from a where w in (1, 2) order by w desc""", **s)
+         "smartscalar", f"""with {P}, {AGG}
+            select (select ini from p) as "Desde", max(case when w = {wa} then {expr} end) as "{name}",
+                   max(case when w = {wb} then {expr} end) as "Comparación" from a""", **s)
 
 
 comparado("c_ig_alcance", "Instagram · Cuentas alcanzadas", "cuántas cuentas vieron algo del perfil en el período (suma de cada día).", "alc")
@@ -255,9 +281,10 @@ comparado("c_ig_seg", "Instagram · Nuevos seguidores", "cuántas cuentas empeza
 comparado("c_web_visitas", "Web · Visitas", "cuántas visitas tuvo mldata.com.py en el período, vengan de donde vengan.", "vis")
 comparado("c_web_ig", "Web · Visitas desde Instagram", "cuántas visitas a la web llegaron desde Instagram en el período.", "vis_ig")
 comparado("c_web_forms", "Web · Formularios enviados", "cuántas veces alguien envió un formulario de la web en el período (evento form_submit de GA4).", "forms")
-comparado("c_k_inter", "Tasa de interacción", "de cada 100 cuentas que vieron lo que publicaste en el período, cuántas dieron me gusta, comentaron, guardaron o compartieron.",
-          "pu_int / nullif(pu_alc, 0)", True, "bien: 6 % o más · normal: 3 a 6 % · a mirar: 1 a 3 % · mal: menos de 1 %. Con menos de 50 cuentas alcanzadas no saques conclusiones.")
-comparado("c_k_ctr", "Web cada 1.000 alcanzados", "cuántas visitas llevó Instagram a la web por cada 1.000 cuentas que te vieron: la eficacia del paso de Instagram a la web.",
+comparado("c_k_inter", "Tasa de interacción", "de cada 100 cuentas que vieron lo que publicaste, cuántas dieron me gusta, comentaron, guardaron o compartieron. Si elegís menos de 7 días, se calcula con las publicaciones de los 7 días que terminan en el período (un día suelto casi nunca tiene publicaciones).",
+          "coalesce(pu_int / nullif(pu_alc, 0), 0)", True, "bien: 6 % o más · normal: 3 a 6 % · a mirar: 1 a 3 % · mal: menos de 1 %. 0 % sin flecha = no hubo publicaciones. Con menos de 50 cuentas alcanzadas no saques conclusiones.",
+          semana_si_corto=True)
+comparado("c_k_ctr", "IG → web c/1.000", "cuántas visitas llevó Instagram a la web por cada 1.000 cuentas que te vieron: la eficacia del paso de Instagram a la web.",
           "1000.0 * vis_ig / nullif(alc, 0)", False, "bien: 10 o más · normal: 5 a 10 · a mirar: 2 a 5 · mal: menos de 2. Si es bajo, poné un llamado claro a la web (enlace en la bio, sticker de enlace).")
 comparado("c_k_quedan", "Visitas que se quedaron", "de cada 100 visitas a la web, cuántas se quedaron de verdad (más de 10 segundos, 2 páginas o una acción; criterio de GA4).",
           "vis_q / nullif(vis, 0)", True, "bien: 60 % o más · normal: 45 a 60 % · a mirar: 30 a 45 % · mal: menos de 30 %. Si es bajo, revisá que la página a la que llegan cumpla lo que prometía el enlace.")
@@ -280,22 +307,32 @@ card("c_termometro", "Termómetro: ¿está bien o mal?",
 
 
 def embudo(key, name, mide, leer, hacer, pasos):
-    filas = "\n union all ".join(f"select {i} as o, '{eti}' as \"Paso\", {expr} as \"Cantidad\" from a where w = 1"
+    filas = "\n union all ".join(f"select {i} as o, '{eti}' as paso, coalesce({expr}, 0) as cant from a where w = 1"
                                  for i, (eti, expr) in enumerate(pasos, 1))
-    card(key, name, ayuda(mide, leer, hacer), "funnel",
-         f"""with {P}, {AGG} select "Paso", coalesce("Cantidad", 0) as "Cantidad" from ({filas}) order by o""",
-         **{"funnel.dimension": "Paso", "funnel.metric": "Cantidad", "funnel.type": "funnel"})
+    card(key, name, ayuda(mide, leer, hacer), "table",
+         f"""with {P}, {AGG}, f as ({filas})
+            select paso as "Paso", cant as "Cantidad",
+                   case when o = 1 then null else cant / nullif(lag(cant) over (order by o), 0) end as "Del anterior",
+                   cant / nullif(first_value(cant) over (order by o), 0) as "Del total"
+            from f order by o""",
+         **{"table.column_widths": [190, 120, 105, 90],
+            "column_settings": {'["name","Cantidad"]': {"show_mini_bar": True},
+                                '["name","Del anterior"]': {"number_style": "percent", "decimals": 1},
+                                '["name","Del total"]': {"number_style": "percent", "decimals": 1},
+                                '["name","Paso"]': {"text_wrapping": True}},
+            "table.column_formatting": [{"columns": ["Del anterior"], "type": "range", "colors": ["#ffffff", AZUL],
+                                         "min_type": "custom", "min_value": 0, "max_type": "custom", "max_value": 1}]})
 
 
 embudo("c_emb_ig", "Embudo: de Instagram a la web",
        "cuánta gente pasó cada paso en el período: te vio en Instagram, entró a tu perfil, fue a la web y se quedó.",
-       "el porcentaje de cada barra es cuántos pasaron del paso anterior. «Entraron al perfil» cuenta solo las visitas que Instagram atribuye a las publicaciones e historias del período. No llega hasta el formulario porque GA4 no dice desde qué fuente vino cada formulario (falta marcarlo como evento clave).",
+       "«Del anterior» = de los que llegaron al paso anterior, cuántos pasaron a este; «Del total» = sobre los del primer paso. «Entraron al perfil» cuenta solo las visitas que Instagram atribuye a las publicaciones e historias del período. No llega hasta el formulario porque GA4 no dice desde qué fuente vino cada formulario (falta marcarlo como evento clave).",
        "el paso donde más gente se pierde es el que hay que trabajar: si caen entre perfil y web, mejorá la bio y el enlace; si caen en la web, la página de llegada.",
        [("1. Te vieron en Instagram", "alc"), ("2. Entraron a tu perfil", "coalesce(pu_vp, 0) + coalesce(hi_vp, 0)"),
         ("3. Fueron a la web", "vis_ig"), ("4. Se quedaron en la web", "vis_ig_q")])
 embudo("c_emb_web", "Embudo: de la visita al formulario",
        "todas las visitas a la web del período (vengan de donde vengan) y cuántas avanzaron hasta enviar un formulario.",
-       "el porcentaje de cada barra es cuántas pasaron del paso anterior. Lo sano: 60 % o más se queda y 60 % o más de los que empiezan un formulario lo termina.",
+       "«Del anterior» = de las que llegaron al paso anterior, cuántas pasaron a este; «Del total» = sobre todas las visitas. Lo sano: 60 % o más se queda y 60 % o más de los que empiezan un formulario lo termina.",
        "si muchos empiezan el formulario y pocos lo envían, acortalo o revisá si da error. Si casi nadie lo empieza, hacé más visible el botón.",
        [("1. Visitas", "vis"), ("2. Se quedaron", "vis_q"), ("3. Empezaron un formulario", "fstart"), ("4. Enviaron un formulario", "forms")])
 
@@ -374,7 +411,12 @@ card("c_posts", "¿Cada publicación llevó gente a la web?",
                     when pu.tasa_interaccion <= 0.75 * med.m then 'Debajo' else 'Normal' end as "¿Rindió?",
                pu.enlace as "Ver"
         from {IG}.mart_ig_publicaciones pu, p, med
-        where pu.fecha between case when p.n = 1 then p.fin - 6 else p.ini end and p.fin order by pu.publicado_en desc""",
+        where pu.fecha between case when p.n = 1 then p.fin - 6 else p.ini end and p.fin
+        union all
+        select '—', null, 'No hubo publicaciones en este período', null, null, null, null, null, null from p
+        where not exists (select 1 from {IG}.mart_ig_publicaciones pu
+                          where pu.fecha between case when p.n = 1 then p.fin - 6 else p.ini end and p.fin)
+        order by 1 desc""",
      **{"column_settings": {'["name","Ver"]': {"view_as": "link", "link_text": "Abrir"},
                             '["name","Texto"]': {"text_wrapping": True},
                             '["name","Interacción"]': {"number_style": "percent", "decimals": 1}},
@@ -386,18 +428,24 @@ card("c_posts", "¿Cada publicación llevó gente a la web?",
 
 card("c_historias", "Historias del período",
      ayuda("cada historia del período (si elegís un solo día, las de los 7 días que terminan ese día) con lo que generó.",
-           "«Vistas» = cuentas que la vieron. Una historia sana llega al 10 % o más de tus seguidores; respuestas, visitas al perfil y seguimientos son señales de interés fuerte.",
+           "«Vistas» = cuentas que la vieron. Una historia sana llega al 10 % o más de tus seguidores; «Respuestas», «Al perfil» (visitas al perfil) y «Siguieron» (cuentas que te siguieron desde la historia) son señales de interés fuerte.",
            "repetí el tipo de historia que más respuestas o visitas al perfil trajo; usá el sticker de enlace para llevar a la web."),
      "table", f"""with {P}
         select strftime(h.publicado_en, '%d/%m %H:%M') as "Subida", case upper(h.tipo) when 'IMAGE' then 'Imagen' when 'VIDEO' then 'Video' else h.tipo end as "Tipo",
                h.alcance as "Vistas", round(h.alcance / nullif((select max(seguidores) from {IG}.mart_ig_perfil), 0), 3) as "% seguidores",
-               h.respuestas as "Respuestas", h.compartidos as "Compartidas", h.visitas_perfil as "Visitas al perfil",
-               h.seguimientos as "Seguimientos", h.enlace as "Ver"
+               h.respuestas as "Respuestas", h.compartidos as "Compartidas", h.visitas_perfil as "Al perfil",
+               h.seguimientos as "Siguieron", h.enlace as "Ver"
         from {IG}.mart_ig_historias h, p
-        where h.fecha between case when p.n = 1 then p.fin - 6 else p.ini end and p.fin order by h.publicado_en desc""",
+        where h.fecha between case when p.n = 1 then p.fin - 6 else p.ini end and p.fin
+        union all
+        select '—', 'No subiste historias en este período', null, null, null, null, null, null, null from p
+        where not exists (select 1 from {IG}.mart_ig_historias h
+                          where h.fecha between case when p.n = 1 then p.fin - 6 else p.ini end and p.fin)
+        order by 1 desc""",
      **{"column_settings": {'["name","Ver"]': {"view_as": "link", "link_text": "Abrir"},
-                            '["name","% seguidores"]': {"number_style": "percent", "decimals": 1}},
-        "table.column_widths": [105, 80, 85, 130, 115, 120, 160, 130, 55],
+                            '["name","% seguidores"]': {"number_style": "percent", "decimals": 1},
+                            '["name","Tipo"]': {"text_wrapping": True}},
+        "table.column_widths": [100, 190, 80, 130, 115, 123, 110, 110, 55],
         "table.column_formatting": [
             {"columns": ["% seguidores"], "type": "single", "operator": ">=", "value": 0.10, "color": EXITO, "highlight_row": False}]})
 
@@ -439,7 +487,9 @@ card("c_linea", "Qué pasó, en orden",
      "table", f"""with {P}
         select {nombre_dia('e.fecha', largo=False)} as "Día",
                e.momento as "Hora", e.plataforma as "Plataforma", e.que_paso as "Qué pasó", e.detalle as "Detalle",
-               cast(cast(e.valor as integer) as varchar) || ' ' || e.unidad as "Cuánto", e.enlace as "Ver"
+               cast(cast(e.valor as integer) as varchar) || ' ' || case when cast(e.valor as integer) = 1 then
+                   replace(replace(replace(replace(e.unidad, 'visitas', 'visita'), 'seguidores nuevos', 'seguidor nuevo'),
+                                   'formularios', 'formulario'), 'cuentas nuevas', 'cuenta nueva') else e.unidad end as "Cuánto", e.enlace as "Ver"
         from {X}.fct_cruce_eventos e, p where e.fecha between p.ini and p.fin
         order by e.fecha, e.hora nulls last, e.plataforma, e.que_paso, e.valor desc limit 400""",
      **{"column_settings": {'["name","Ver"]': {"view_as": "link", "link_text": "Abrir"},
@@ -486,11 +536,11 @@ FILAS = [
     [t(guia("ver juntos Instagram y la web en el día o el período que elijas, saber qué está bien y qué está mal, y si lo que publicás lleva gente a tu sitio.",
             "todas las mañanas (con el filtro vacío muestra ayer), los lunes con «semana pasada» y a fin de mes con «mes pasado».",
             ["Elegí el día o el período con el filtro «Período» de arriba (un día, un rango, «últimos 7 días», «mes pasado»…).",
-             "Leé «En una línea» y el termómetro: empezá por lo que está en rojo.",
+             "Mirá los cuatro contadores y el termómetro: empezá por lo que está en rojo.",
              "Seguí la película: embudos, día por día, hora por hora y publicación por publicación.",
              "Terminá en «Qué pasó, en orden» para ver qué vino antes de qué."]), 6)],
-    [c("c_estado", 24, 2)],
-    [c("c_veredicto", 24, 2)],
+    [c("c_periodo", 8, 3), c("c_compara", 8, 3), c("c_datos", 8, 3)],
+    [c("c_n_bien", 6, 3), c("c_n_normal", 6, 3), c("c_n_mirar", 6, 3), c("c_n_mal", 6, 3)],
     [img("tag-ig.svg", "Instagram")],
     [c("c_ig_alcance", 8, 4), c("c_ig_piezas", 8, 4), c("c_ig_seg", 8, 4)],
     [img("tag-web.svg", "Web")],
@@ -499,12 +549,12 @@ FILAS = [
              "si alguno baja dos períodos seguidos, buscá la causa en el termómetro y en la película de abajo.")],
     [c("c_k_inter", 6, 4), c("c_k_ctr", 6, 4), c("c_k_quedan", 6, 4), c("c_k_conv", 6, 4)],
     [t(SEMAFOROS, 5)],
-    [c("c_termometro", 24, 24)],
-    [seccion("Los embudos", "en qué paso se pierde más gente (la barra que más se achica).",
+    [c("c_termometro", 24, 21)],
+    [seccion("Los embudos", "en qué paso se pierde más gente (el «Del anterior» más bajo, con el azul más claro).",
              "trabajá ese paso primero: perfil y bio, enlace a la web, página de llegada o formulario.")],
-    [c("c_emb_ig", 12, 8), c("c_emb_web", 12, 8)],
+    [c("c_emb_ig", 12, 6), c("c_emb_web", 12, 6)],
     [img("tag-puente.svg", "Instagram → web")],
-    [c("c_puente", 24, 10)],
+    [c("c_puente", 24, 9)],
     [seccion("Día por día", "si la línea índigo (Instagram) y la barra amarilla (visitas desde Instagram) suben juntas.",
              "anotá qué publicaste esos días para repetirlo.")],
     [c("c_14", 24, 7)],
@@ -517,11 +567,11 @@ FILAS = [
     [c("c_historias", 24, 7)],
     [seccion("Qué hicieron en la web", "qué fuentes traen gente que se queda y por qué páginas entran.",
              "llevá tráfico a las páginas que retienen y revisá las que pierden gente.")],
-    [c("c_origen", 12, 9), c("c_entrada", 12, 9)],
+    [c("c_origen", 12, 12), c("c_entrada", 12, 12)],
     [seccion("Qué pasó, en orden", "la columna «Plataforma» y la fila amarilla de visitas desde Instagram.",
              "buscá qué pieza de Instagram vino justo antes de las visitas.")],
     [c("c_linea", 24, 12)],
-    [t(PIE, 4)],
+    [t(PIE, 6)],
 ]
 
 PARAM = {"id": "periodo_cruce", "name": "Período", "slug": "periodo", "type": "date/all-options", "sectionId": "date"}
