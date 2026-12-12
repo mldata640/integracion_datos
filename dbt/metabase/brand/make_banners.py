@@ -23,7 +23,7 @@ BANNERS = {
     "ig08": ("08 / Últimos 7 días", "cómo fue tu <b>semana</b>", "Los últimos 7 días comparados con los 7 anteriores."),
     "ga06": ("06 / Ayer", "qué pasó <b>ayer</b> en tu web", "Visitas, páginas, horarios y origen del último día."),
     "ga07": ("07 / Últimos 7 días", "cómo fue tu <b>semana</b>", "Los últimos 7 días comparados con los 7 anteriores."),
-    "cx01": ("01 / Instagram + web", "de instagram a tu <b>web</b>", "Un día y el mismo día una semana antes, en las dos plataformas."),
+    "cx01": ("01 / Instagram + web", "de instagram a tu <b>web</b>", "El día o el período que elijas: qué pasó, qué está bien y qué mal."),
     "sd01": ("01 / Control", "salud de los <b>datos</b>", "Si las cargas llegan a tiempo y si los controles pasan."),
     "ga01": ("01 / Resumen", "cómo va tu <b>web</b>", "Cuánta gente llega, si crece y qué días fueron raros."),
     "ga02": ("02 / Adquisición", "de dónde llegan tus <b>visitas</b>", "Qué canales traen gente y cuáles traen gente que se queda."),

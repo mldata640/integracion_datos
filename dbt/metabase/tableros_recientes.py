@@ -378,7 +378,7 @@ CORTOS = {
                                     6: "Ayer", 7: "Últimos 7 días"}),
     "Instagram": ("Instagram", {1: "Resumen y plan", 2: "Contenido", 3: "Cuándo publicar", 4: "Seguidores", 5: "Historias",
                                 6: "Instagram → web", 7: "Ayer", 8: "Últimos 7 días"}),
-    "Instagram + web": ("Instagram + web", {1: "El día y una semana antes"}),
+    "Instagram + web": ("Instagram + web", {1: "El día o el período"}),
 }
 
 

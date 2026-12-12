@@ -67,7 +67,7 @@ Paquetes en `project/packages.yml` (dbt_utils, metaplane/dbt_expectations): inst
   incluidas las visitas a la web desde Instagram), `fct_cruce_horario` (piezas de Instagram y visitas web por hora) y
   `fct_cruce_eventos` (línea de tiempo con columna `plataforma` = Instagram / Web). Leen los marts de los dos lados como
   sources; al ser vistas siempre muestran lo último. Prefect corre sus tests en el flujo GA4 (`select ga4 cruce`).
-- `metabase/tablero_cruce.py` crea «01 - Instagram + web · El día y una semana antes» (colección «ML DATA — Instagram + web»)
+- `metabase/tablero_cruce.py` crea «01 - Instagram + web · El día o el período que elijas» (filtro «Período», termómetro de KPI con semáforo y embudos) (colección «ML DATA — Instagram + web»)
   con el filtro común **Día** (vacío = ayer) y todo comparado con el mismo día de la semana anterior.
   Colores: índigo = Instagram, azul = web, amarillo = paso de Instagram a la web; etiquetas `/brand/tag-*.svg`.
 
