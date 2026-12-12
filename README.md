@@ -19,6 +19,53 @@ muestra visitas, y nadie sabe con certeza si una publicación llevó gente a la 
 - **Historia que las plataformas no guardan.** Instagram no conserva la evolución de seguidores ni de cada publicación; el
   pipeline guarda una foto en cada carga y la reconstruye.
 
+## Cómo se ve
+
+El tablero principal es **«Instagram + web · El día o el período que elijas»**: pone las dos plataformas lado a lado
+sobre la misma fecha, compara solo contra el período anterior y dice qué está bien y qué está mal. Las capturas son del
+tablero real en Metabase, con el período del 26/11 al 09/12 comparado con los 14 días anteriores.
+
+![Cabecera del tablero Instagram + web](dbt/metabase/brand/img/cx01.png)
+
+**El período y el resumen.** Elegís un día, un rango o «mes pasado» con un solo filtro; el tablero arma la comparación
+(mismos días de la semana anterior si son menos de 7, el mismo largo justo antes si son más) y cuenta cuántos
+indicadores están en verde, normales, a mirar o en rojo.
+
+![Período elegido, comparación, estado de los datos y contadores de indicadores](docs/tablero/01_portada.png)
+
+**Los números del período.** Instagram en índigo, la web en azul y el paso de una a otra en amarillo. Cada número trae
+su flecha contra la comparación, y abajo están los cuatro números de calidad: interacción, visitas a la web cada 1.000
+alcanzados, visitas que se quedaron y conversión.
+
+![Números de Instagram y de la web con su comparación, y los cuatro números de calidad](docs/tablero/02_numeros.png)
+
+**El termómetro: ¿está bien o mal?** 22 indicadores con su valor, el de la comparación, el cambio, el número que se
+espera («Bueno si…») y un estado en color. Las cantidades se juzgan contra el período anterior y las tasas contra una
+referencia para cuentas y sitios chicos; si la muestra es demasiado chica, dice «Pocos datos» en lugar de alarmar.
+
+![Termómetro de 22 indicadores con semáforo](docs/tablero/03_termometro.png)
+
+**Los embudos.** Dónde se pierde la gente: de verse en Instagram a quedarse en la web, y de la visita al formulario,
+con el porcentaje que pasa del paso anterior.
+
+![Embudos de Instagram a la web y de la visita al formulario](docs/tablero/04_embudos.png)
+
+**La película del período.** Día por día, la comparación a la izquierda y el período a la derecha: alcance de Instagram
+(línea), visitas a la web (azul) y visitas que llegaron desde Instagram (amarillo). Hora por hora, cuándo se publicó y
+cuándo llegó la gente.
+
+![Día por día: alcance de Instagram y visitas a la web](docs/tablero/05_dia_por_dia.png)
+
+![Hora por hora: piezas publicadas y visitas a la web, período y comparación](docs/tablero/06_hora_por_hora.png)
+
+**Publicación por publicación.** Cada pieza con su alcance, su interacción, las visitas a la web de esos días y si rindió
+por encima o por debajo de lo normal de la cuenta.
+
+![Publicaciones del período con su rendimiento frente a lo normal](docs/tablero/07_publicaciones.png)
+
+El tablero se arma por código con [`dbt/metabase/tablero_cruce.py`](dbt/metabase/tablero_cruce.py); cada tarjeta explica
+en su ícono ⓘ qué mide, cómo leerla y qué hacer.
+
 ## Cómo funciona
 
 ```
