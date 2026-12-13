@@ -6,117 +6,179 @@ version: 2
 #   - etiquetas: accepted_values sobre los textos que muestran los tableros (si cambia el CASE, falla).
 
 models:
+  - name: stg_drive__listado
+    description: >
+      Todas las fotos del listado de Drive tal como llegan: la inicial (cargada a mano) y las de Airbyte.
+      Airbyte agrega filas en cada sincronización; un salto de más de 5 minutos separa una foto de la siguiente.
+    columns:
+      - {name: extraido_en, description: "{{ doc('col_extraido_en') }}"}
+      - {name: elemento_id, description: "{{ doc('col_elemento_id') }}"}
+      - {name: carpeta_id, description: "Carpeta que contiene al elemento."}
+
   - name: stg_drive__elementos
+    description: >
+      Elementos (archivos y carpetas) que cuelgan de la carpeta de proyectos, en cada foto, con nombres y tipos limpios.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [extraido_en, elemento_id]
     columns:
-      - {name: elemento_id, data_tests: [not_null]}
-      - {name: extraido_en, data_tests: [not_null]}
+      - {name: elemento_id, description: "{{ doc('col_elemento_id') }}", data_tests: [not_null]}
+      - {name: extraido_en, description: "{{ doc('col_extraido_en') }}", data_tests: [not_null]}
+      - {name: es_carpeta, description: "Verdadero si el elemento es una carpeta."}
       - name: bytes
+        description: Tamaño en bytes (0 para carpetas y archivos nativos de Google).
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+      - {name: huella, description: "Huella MD5 del contenido (si Drive la informa): dos archivos con la misma huella son idénticos."}
 
   - name: int_drive__rutas
+    description: >
+      Ruta de cada elemento desde la carpeta raíz, en cada foto (CTE recursiva). Lo que está fuera de la carpeta queda excluido.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [extraido_en, elemento_id]
     columns:
-      - {name: ruta, data_tests: [not_null]}
-      - {name: proyecto, data_tests: [not_null]}
+      - {name: ruta, description: "{{ doc('col_ruta_drive') }}", data_tests: [not_null]}
+      - {name: proyecto, description: "{{ doc('col_proyecto') }}", data_tests: [not_null]}
+      - {name: nivel, description: "Profundidad: 1 = directamente en la raíz."}
 
   - name: mart_drive_archivos
-    description: Un archivo por fila (última foto).
+    description: >
+      Inventario: un archivo por fila según la foto más reciente, con categoría, tamaño, antigüedad y señales de
+      copia o de archivo temporal.
     data_tests:
       - dbt_expectations.expect_table_row_count_to_be_between: {min_value: 1}
     columns:
       - name: elemento_id
+        description: "{{ doc('col_elemento_id') }}"
         data_tests: [unique, not_null]
       - name: proyecto
+        description: "{{ doc('col_proyecto') }}"
         data_tests:
           - not_null
           - relationships: {to: ref('mart_drive_proyectos'), field: proyecto}
-      - {name: ruta, data_tests: [unique, not_null]}
-      - {name: enlace, data_tests: [not_null]}
+      - {name: ruta, description: "{{ doc('col_ruta_drive') }}", data_tests: [unique, not_null]}
+      - {name: enlace, description: "Enlace para abrir el archivo en Drive.", data_tests: [not_null]}
       - name: nivel
+        description: Profundidad dentro de la carpeta raíz (2 o más para archivos dentro de un proyecto).
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 2}
       - name: categoria
+        description: Tipo de archivo agrupado a partir del MIME y la extensión.
         data_tests:
           - not_null
           - accepted_values:
               values: [Imagen, Video, Audio, PDF, Datos CSV, Hoja de cálculo, Presentación,
                        Documento, Código y notebooks, Página HTML, Otros]
       - name: visibilidad
+        description: PRIVATE o SHARED (compartido con alguien más).
         data_tests:
           - accepted_values: {values: [PRIVATE, SHARED]}
       - name: bytes
+        description: Tamaño en bytes.
         data_tests:
           - not_null
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+      - {name: mb, description: "{{ doc('col_mb') }}"}
       - name: dias_sin_modificar
+        description: Días entre la última modificación y la foto.
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+      - {name: familia, description: "Nombre sin fechas, números, «copia», «v2», «final» ni extensión; agrupa versiones del mismo archivo."}
+      - {name: parece_copia, description: "Verdadero si el nombre empieza con «Copia de» o termina en «(1)», «(2)»…"}
+      - {name: es_temporal, description: "Archivos de sistema o temporales (checkpoints de Jupyter, ~$, desktop.ini…)."}
 
   - name: mart_drive_proyectos
+    description: Resumen por proyecto (carpeta de primer nivel). Peso, última actividad, duplicados y temporales.
     columns:
       - name: proyecto
+        description: "{{ doc('col_proyecto') }}"
         data_tests: [unique, not_null]
       - name: archivos
+        description: Archivos del proyecto.
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 1}
+      - {name: mb, description: "{{ doc('col_mb') }}"}
+      - {name: ultima_modificacion, description: "Última vez que se tocó un archivo del proyecto."}
       - name: mb_sobrante
+        description: MB que se liberarían dejando una sola copia de cada duplicado.
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
 
   - name: mart_drive_fotos
-    description: Archivos y MB por proyecto en cada foto.
+    description: Archivos y MB por proyecto en cada foto. Muestra cómo crece la carpeta entre sincronizaciones.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [foto_tomada, proyecto]
     columns:
+      - {name: foto_tomada, description: "Momento de la foto (hora de Paraguay)."}
+      - {name: proyecto, description: "{{ doc('col_proyecto') }}"}
       - name: archivos
+        description: Archivos del proyecto en esa foto.
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 1}
 
   - name: mart_drive_resumen
+    description: Una sola fila con los totales de la carpeta en la última foto (tarjetas del tablero).
     data_tests:
       - dbt_expectations.expect_table_row_count_to_equal: {value: 1}
       - dbt_utils.expression_is_true:
           expression: "archivos <= elementos and carpetas <= elementos"
+    columns:
+      - {name: archivos, description: "Archivos (sin carpetas)."}
+      - {name: elementos, description: "Archivos + carpetas."}
+      - {name: fotos, description: "Cantidad de fotos acumuladas."}
 
   - name: mart_drive_cambios
+    description: Diferencias entre fotos consecutivas. Queda vacío hasta que haya al menos dos.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [extraido_en, elemento_id]
     columns:
+      - {name: extraido_en, description: "Foto en la que se detectó el cambio."}
+      - {name: elemento_id, description: "{{ doc('col_elemento_id') }}"}
       - name: cambio
+        description: Qué cambió respecto de la foto anterior.
         data_tests:
           - not_null
           - accepted_values: {values: [Nuevo, Movido o renombrado, Modificado, Ya no está]}
 
   - name: mart_drive_duplicados
+    description: >
+      Grupos de archivos duplicados. Con huella MD5 el duplicado es exacto; sin ella (mismo nombre y tamaño, o mismo
+      tamaño y tipo) es un candidato a confirmar.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [grupo, elemento_id]
     columns:
-      - {name: elemento_id, data_tests: [not_null]}
+      - {name: grupo, description: "Número de grupo: los archivos con el mismo número son copias entre sí."}
+      - {name: criterio, description: "Cómo se detectó: huella idéntica, mismo nombre y tamaño, o mismo tamaño y tipo."}
+      - {name: elemento_id, description: "{{ doc('col_elemento_id') }}", data_tests: [not_null]}
       - name: copias
+        description: Archivos en el grupo.
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 2}
       - name: mb_sobrante
+        description: MB de esta copia si se conserva solo la más antigua (0 para la que se conserva).
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
 
   - name: mart_drive_versiones
+    description: >
+      Archivos del mismo proyecto cuyo nombre solo difiere en fecha, número, «copia», «v2», «final» o formato:
+      posibles versiones a ordenar.
     columns:
       - name: elemento_id
+        description: "{{ doc('col_elemento_id') }}"
         data_tests:
           - not_null
           - relationships: {to: ref('mart_drive_archivos'), field: elemento_id}
+      - {name: familia, description: "Nombre base compartido por las versiones."}
       - name: tipo
+        description: Si las versiones tienen el mismo nombre o nombres parecidos.
         data_tests:
           - accepted_values: {values: ['Mismo nombre, distinto tamaño', 'Nombres parecidos']}
       - name: archivos_en_familia
+        description: Archivos en la familia.
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 2}

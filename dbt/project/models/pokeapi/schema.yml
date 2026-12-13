@@ -1,14 +1,28 @@
 version: 2
 models:
   - name: stg_pokemon
+    description: Listado de Pokémon de PokeAPI. El id se extrae de la URL del recurso.
     columns:
       - name: pokemon_id
+        description: Número del Pokémon en la Pokédex nacional.
         data_tests: [not_null]
+      - {name: name, description: "Nombre en inglés, en minúsculas."}
+      - {name: extraido_en, description: "Momento de la extracción en Airbyte."}
   - name: stg_pokemon_detail
+    description: Ficha de cada Pokémon (tamaño, peso, experiencia y tipos), aplanada desde el JSON de la API.
     columns:
       - name: pokemon_id
+        description: Número del Pokémon en la Pokédex nacional.
         data_tests: [not_null]
+      - {name: altura_dm, description: "Altura en decímetros."}
+      - {name: peso_hg, description: "Peso en hectogramos."}
+      - {name: tipo_primario, description: "Primer tipo (fire, water…)."}
+      - {name: tipo_secundario, description: "Segundo tipo; vacío si tiene uno solo."}
   - name: pokemon
+    description: Un Pokémon por fila, con su ficha. Ejemplo mínimo de punta a punta (API → Airbyte → MotherDuck → dbt).
     columns:
       - name: pokemon_id
+        description: Número del Pokémon en la Pokédex nacional.
         data_tests: [not_null]
+      - {name: tipo_primario, description: "Primer tipo."}
+      - {name: base_experience, description: "Experiencia base que otorga al ser derrotado."}

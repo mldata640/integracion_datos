@@ -16,9 +16,16 @@ sources:
       error_after: {count: 72, period: hour}
     tables:
       - name: users
+        description: Perfil (seguidores, seguidos, publicaciones). Cada sincronización agrega una foto.
       - name: media
+        description: Publicaciones del feed (texto, formato, enlace).
       - name: media_insights
+        description: Métricas acumuladas de cada publicación, una foto por sincronización.
       - name: user_insights
+        description: Métricas diarias de la cuenta (alcance, nuevos seguidores, seguidores en línea por hora).
       - name: user_lifetime_insights
+        description: Demografía de seguidores (país, ciudad, edad y género).
       - name: stories
+        description: Historias activas (solo existen 24 h en la API).
       - name: story_insights
+        description: Métricas de las historias activas.

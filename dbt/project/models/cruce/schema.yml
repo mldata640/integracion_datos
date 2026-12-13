@@ -1,36 +1,80 @@
 version: 2
 models:
   - name: dim_fecha
-    description: Dimensión común de fecha (un día por fila, hora de Paraguay) para unir Instagram y la web.
+    description: >
+      Dimensión común de fecha: un día por fila (hora de Paraguay), desde el primer dato de Instagram o de la web
+      hasta hoy. Todas las tablas del cruce se unen por `fecha`.
     columns:
       - name: fecha
+        description: "{{ doc('col_fecha') }}"
         data_tests: [unique, not_null]
+      - {name: dia_nombre, description: "{{ doc('col_dia_nombre') }}"}
+      - {name: dia_etiqueta, description: "Etiqueta corta para gráficos, por ejemplo «lun 08/12»."}
+      - {name: dia_semana, description: "{{ doc('col_dia_semana_num') }}"}
+      - {name: semana_inicio, description: "{{ doc('col_semana_inicio') }}"}
+      - {name: mes_inicio, description: "{{ doc('col_mes') }}"}
+      - {name: dias_atras, description: "Días hasta hoy: 0 = hoy, 1 = ayer. Sirve para filtrar «últimos N días»."}
+      - {name: fecha_semana_anterior, description: "El mismo día de la semana anterior (para comparar)."}
+
   - name: fct_cruce_diario
-    description: Un día por fila con Instagram (ig_*) y web (web_*), incluidas las visitas a la web que llegan desde Instagram.
+    description: >
+      Un día por fila con lo que pasó en Instagram (`ig_*`) y en la web (`web_*`), incluidas las visitas que llegan
+      a la web desde Instagram (fuentes ig, l.instagram.com e instagram.com de GA4). Responde si publicar en
+      Instagram mueve tráfico a la web.
     columns:
       - name: fecha
+        description: "{{ doc('col_fecha') }}"
         data_tests:
           - unique
           - not_null
           - relationships: {to: ref('dim_fecha'), field: fecha}
+      - {name: ig_alcance, description: "Cuentas alcanzadas por el perfil ese día."}
+      - {name: ig_nuevos_seguidores, description: "{{ doc('col_nuevos_seguidores') }}"}
+      - {name: ig_publicaciones, description: "Publicaciones del feed ese día."}
+      - {name: ig_historias, description: "Historias capturadas ese día."}
+      - {name: web_visitas, description: "Sesiones totales de la web."}
+      - {name: web_personas, description: "Personas activas en la web (DAU)."}
+      - {name: web_formularios, description: "Eventos clave de la web (envíos de formulario)."}
+      - {name: web_visitas_que_se_quedaron, description: "{{ doc('col_sesiones_engagement') }}"}
+      - {name: web_visitas_desde_ig, description: "Sesiones cuya fuente es Instagram. Vacío si ese día no hay datos de la web."}
       - name: parte_web_desde_ig
+        description: Visitas desde Instagram ÷ visitas totales de la web (0 a 1).
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0, max_value: 1.0001}
+      - {name: visitas_ig_cada_mil_alcanzados, description: "Visitas desde Instagram por cada 1000 cuentas alcanzadas: cuánto convierte el alcance en tráfico."}
+
   - name: fct_cruce_horario
-    description: Hora por hora, publicaciones e historias de Instagram y visitas totales a la web.
+    description: >
+      Hora por hora (hora de Paraguay): publicaciones e historias de Instagram frente a las visitas totales de la web.
+      GA4 no da la fuente por hora, así que las visitas son el total. Cubre los 60 días de mart_detalle_diario.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [fecha, hora]
+    columns:
+      - {name: fecha, description: "{{ doc('col_fecha') }}"}
+      - {name: hora, description: "Hora del día, de 0 a 23."}
+      - {name: ig_piezas, description: "Publicaciones + historias en esa hora."}
+      - {name: web_visitas, description: "Sesiones de la web en esa hora."}
+
   - name: fct_cruce_eventos
-    description: Línea de tiempo común de Instagram y la web; `plataforma` indica de cuál viene cada fila.
+    description: >
+      Línea de tiempo común: cada cosa que pasó en Instagram o en la web (publicaciones, historias, seguidores,
+      visitas desde Instagram, formularios, días anómalos), ordenada para leer qué vino antes de qué.
     columns:
       - name: fecha
+        description: "{{ doc('col_fecha') }}"
         data_tests:
           - not_null
           - relationships: {to: ref('dim_fecha'), field: fecha}
+      - {name: hora, description: "Hora del suceso si se conoce; vacío para totales del día."}
       - name: plataforma
+        description: De dónde viene la fila.
         data_tests:
           - accepted_values: {values: [Instagram, Web]}
+      - {name: que_paso, description: "Descripción del suceso en lenguaje llano («Publicaste: reel», «Llegaron visitas desde Instagram»…)."}
+      - {name: valor, description: "Cantidad asociada; su significado está en `unidad`."}
+      - {name: unidad, description: "Unidad de `valor` (visitas, cuentas alcanzadas, seguidores nuevos…)."}
+      - {name: orden, description: "Orden cronológico global de la línea de tiempo."}
 exposures:
   - name: tablero_instagram_y_web
     label: Instagram + web · el día o el período que elijas

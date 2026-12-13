@@ -3,6 +3,7 @@ version: 2
 # sources, porque cada lado se construye con su propio target (instagram / ga4) y un ref() no cruza targets.
 sources:
   - name: ga4_marts
+    description: Marts de la web ya construidos con --target ga4.
     config: {enabled: "{{ target.name in ['ga4', 'instagram'] }}"}
     schema: analytics_ga4_marts
     tables:
@@ -11,6 +12,7 @@ sources:
       - name: mart_detalle_diario
       - name: mart_eventos_diario
   - name: ig_marts
+    description: Marts de Instagram ya construidos con --target instagram.
     config: {enabled: "{{ target.name in ['ga4', 'instagram'] }}"}
     schema: analytics_instagram_marts
     tables:
