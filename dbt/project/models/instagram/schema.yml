@@ -6,18 +6,31 @@ version: 2
 #   - las tasas de interacción solo se acotan por abajo: una misma persona puede dar me gusta,
 #     comentar y guardar, así que interacciones / alcance puede pasar de 1.
 #   - recencia (aviso): los datos diarios tienen fecha reciente.
+# Las descripciones repetidas viven en models/docs.md (bloques col_*).
 
 models:
   # ---------- staging ----------
   - name: stg_ig__cuenta
+    description: >
+      Perfil o perfiles a analizar, con sus totales actuales. El token de Meta puede ver varias páginas:
+      se filtra por la variable `ig_usuario`. Todos los demás modelos de Instagram se unen a este para
+      quedarse solo con la cuenta elegida.
     columns:
-      - {name: cuenta_id, data_tests: [unique, not_null]}
-      - {name: usuario, data_tests: [not_null]}
+      - {name: cuenta_id, description: "{{ doc('col_cuenta_id') }}", data_tests: [unique, not_null]}
+      - {name: usuario, description: Nombre de usuario (@) en Instagram., data_tests: [not_null]}
+      - {name: nombre, description: Nombre visible del perfil.}
+      - {name: sitio_web, description: Enlace del perfil (el que lleva tráfico a la web).}
       - name: seguidores
+        description: "{{ doc('col_seguidores') }}"
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+      - {name: seguidos, description: Cuentas que sigue el perfil.}
+      - {name: publicaciones_totales, description: Publicaciones del feed según Instagram (incluye las anteriores a la cuenta profesional).}
 
   - name: stg_ig__cuenta_diaria
+    description: >
+      Métricas diarias de la cuenta. Meta fecha cada día con la hora de cierre (medianoche del Pacífico),
+      por eso el día medido es el anterior a la fecha que informa la API.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [cuenta_id, fecha]
@@ -27,103 +40,182 @@ models:
           interval: 3
           config: {severity: warn}
     columns:
-      - {name: fecha, data_tests: [not_null]}
+      - {name: cuenta_id, description: "{{ doc('col_cuenta_id') }}"}
+      - {name: fecha, description: "{{ doc('col_fecha') }}", data_tests: [not_null]}
       - name: alcance
+        description: Cuentas únicas alcanzadas por el perfil ese día (todas las piezas juntas).
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+      - {name: alcance_7d, description: Cuentas únicas alcanzadas en los 7 días que terminan en `fecha`.}
+      - {name: alcance_28d, description: Cuentas únicas alcanzadas en los 28 días que terminan en `fecha`.}
       - name: nuevos_seguidores
+        description: "{{ doc('col_nuevos_seguidores') }}"
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+      - {name: seguidores_en_linea, description: "JSON {hora del Pacífico: seguidores conectados}; se despliega en stg_ig__seguidores_online."}
 
   - name: stg_ig__perfil_snapshots
+    description: >
+      Una foto diaria del perfil (seguidores, seguidos, publicaciones). Instagram no guarda el historial de
+      seguidores: la serie empieza en la primera sincronización de Airbyte y se arma con estas fotos.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [cuenta_id, fecha]
+    columns:
+      - {name: cuenta_id, description: "{{ doc('col_cuenta_id') }}"}
+      - {name: fecha, description: Día de la foto (hora de Paraguay). Si hay varias en el día se queda la última.}
+      - {name: seguidores, description: "{{ doc('col_seguidores') }}"}
 
   - name: stg_ig__publicaciones
+    description: >
+      Una fila por publicación del feed (última versión extraída), con el formato normalizado y la fecha,
+      hora y día de la semana en hora de Paraguay.
     columns:
-      - {name: publicacion_id, data_tests: [unique, not_null]}
-      - {name: publicado_en, data_tests: [not_null]}
+      - {name: publicacion_id, description: "{{ doc('col_publicacion_id') }}", data_tests: [unique, not_null]}
+      - {name: publicado_en, description: Fecha y hora de publicación (hora de Paraguay)., data_tests: [not_null]}
       - name: cuenta_id
+        description: "{{ doc('col_cuenta_id') }}"
         data_tests:
           - not_null
           - relationships: {to: ref('stg_ig__cuenta'), field: cuenta_id}
       - name: formato
+        description: "{{ doc('col_formato') }}"
         data_tests:
           - accepted_values: {values: [Reel, Carrusel, Imagen, Video, Otro]}
+      - {name: texto, description: Texto completo de la publicación (vacío si no tiene).}
+      - {name: enlace, description: Enlace público a la publicación.}
+      - {name: me_gusta, description: Me gusta según el objeto de la publicación (respaldo cuando los insights no los traen).}
+      - {name: fecha, description: Día de publicación (hora de Paraguay).}
       - name: hora
+        description: Hora de publicación, de 0 a 23.
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0, max_value: 23}
       - name: dia_semana
+        description: "{{ doc('col_dia_semana_num') }}"
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 1, max_value: 7}
 
   - name: stg_ig__publicaciones_snapshots
-    description: Una foto por publicación y día de sincronización.
+    description: >
+      Una foto por publicación y día de sincronización. Las métricas son acumuladas desde que se publicó:
+      la diferencia entre dos fotos es lo que la publicación sumó en ese intervalo.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [publicacion_id, fecha_foto]
     columns:
       - name: publicacion_id
+        description: "{{ doc('col_publicacion_id') }}"
         data_tests:
           - relationships: {to: ref('stg_ig__publicaciones'), field: publicacion_id}
+      - {name: fecha_foto, description: Día en que se leyeron las métricas (hora de Paraguay).}
       - name: alcance
+        description: "{{ doc('col_ig_alcance') }} Acumulado hasta la foto."
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+      - {name: reproducciones, description: Veces que se mostró o reprodujo (incluye repeticiones de la misma persona).}
+      - {name: guardados, description: Veces que alguien guardó la publicación.}
+      - {name: compartidos, description: Veces que alguien la compartió (por mensaje o en su historia).}
+      - {name: reel_seg_promedio, description: "{{ doc('col_reel_seg_promedio') }}"}
+      - {name: extraido_en, description: Momento exacto de la extracción en Airbyte.}
 
   - name: stg_ig__historias
+    description: >
+      Historias con sus métricas más recientes. La API solo las entrega mientras están activas (24 h),
+      así que únicamente existen las que se capturaron en una sincronización durante ese plazo.
     columns:
-      - {name: historia_id, data_tests: [unique, not_null]}
+      - {name: historia_id, description: Identificador de la historia., data_tests: [unique, not_null]}
+      - {name: cuenta_id, description: "{{ doc('col_cuenta_id') }}"}
+      - {name: publicado_en, description: Fecha y hora de publicación (hora de Paraguay).}
+      - {name: tipo, description: "IMAGE o VIDEO, tal como lo informa Meta."}
+      - {name: alcance, description: "{{ doc('col_ig_alcance') }}"}
+      - {name: respuestas, description: Mensajes que respondieron a la historia.}
 
   - name: stg_ig__audiencia
+    description: >
+      Demografía de los seguidores (foto más reciente), una fila por desglose y categoría. Meta entrega solo
+      las 45 categorías principales de cada desglose.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [cuenta_id, desglose, categoria]
     columns:
+      - {name: cuenta_id, description: "{{ doc('col_cuenta_id') }}"}
       - name: desglose
+        description: "Tipo de desglose de Meta: 'age,gender', city o country."
         data_tests:
           - accepted_values: {values: ['age,gender', city, country]}
+      - {name: categoria, description: "Valor del desglose (por ejemplo 'PY', 'Asunción, Paraguay' o '25-34,F')."}
+      - {name: seguidores, description: Seguidores en esa categoría.}
 
   - name: stg_ig__seguidores_online
+    description: >
+      Seguidores conectados por hora. Meta entrega las horas en hora del Pacífico; acá se pasan a hora de Paraguay.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [cuenta_id, momento]
     columns:
+      - {name: momento, description: Inicio de la hora medida (hora de Paraguay).}
       - name: hora
+        description: Hora local, de 0 a 23.
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0, max_value: 23}
+      - {name: seguidores, description: Seguidores conectados en esa hora.}
 
   # ---------- marts ----------
   - name: mart_ig_fecha_ref
+    description: Una sola fila con el último día con datos de Instagram, que es el «hoy» de los tableros.
     data_tests:
       - dbt_expectations.expect_table_row_count_to_equal: {value: 1}
     columns:
-      - {name: fecha_ref, data_tests: [not_null]}
+      - {name: fecha_ref, description: "{{ doc('col_fecha_ref') }}", data_tests: [not_null]}
 
   - name: mart_ig_perfil
+    description: Ficha del perfil (usuario, biografía, totales actuales). Una fila por cuenta.
     columns:
-      - {name: cuenta_id, data_tests: [unique, not_null]}
+      - {name: cuenta_id, description: "{{ doc('col_cuenta_id') }}", data_tests: [unique, not_null]}
+      - {name: usuario, description: Nombre de usuario (@) en Instagram.}
+      - {name: seguidores, description: "{{ doc('col_seguidores') }}"}
 
   - name: mart_ig_publicaciones
-    description: Una fila por publicación con métricas acumuladas y diagnóstico.
+    description: >
+      Ficha de cada publicación: métricas actuales, tasas y un diagnóstico que la compara con el resto del perfil
+      (estrella, joya oculta, floja…). Es la tabla central de Instagram.
     data_tests:
       - dbt_expectations.expect_table_row_count_to_be_between: {min_value: 1}
     columns:
-      - {name: publicacion_id, data_tests: [unique, not_null]}
+      - {name: publicacion_id, description: "{{ doc('col_publicacion_id') }}", data_tests: [unique, not_null]}
+      - {name: cuenta_id, description: "{{ doc('col_cuenta_id') }}"}
+      - {name: publicado_en, description: Fecha y hora de publicación (hora de Paraguay).}
+      - {name: fecha, description: Día de publicación (hora de Paraguay).}
+      - {name: formato, description: "{{ doc('col_formato') }}"}
+      - {name: titulo, description: "Primeras ~90 letras del texto, cortadas en una palabra completa (con «…» si sigue)."}
       - name: interacciones
+        description: "{{ doc('col_ig_interacciones') }}"
         data_tests:
           - not_null
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
       - name: alcance
+        description: >
+          Cuentas alcanzadas, acumulado hasta la última foto. Queda vacío si es menor que las interacciones
+          (Instagram midió solo una parte, pasa en piezas antiguas); el valor original está en `alcance_informado`.
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+      - {name: alcance_informado, description: "Alcance tal como lo informa Meta, sin depurar."}
+      - {name: metricas_incompletas, description: Verdadero si el alcance informado es menor que las interacciones.}
       - name: tasa_interaccion
+        description: "{{ doc('col_ig_tasa_interaccion') }}"
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+      - {name: tasa_guardado, description: "{{ doc('col_ig_tasa_guardado') }}"}
+      - {name: tasa_compartido, description: "{{ doc('col_ig_tasa_compartido') }}"}
       - name: dias_publicada
+        description: Días entre la publicación y la fecha de referencia.
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
       - name: diagnostico
+        description: >
+          Comparación con las demás publicaciones del perfil (percentiles 50 y 75 de alcance y tasa):
+          estrella = mucho alcance y buena interacción; joya oculta = poco alcance pero interacción alta;
+          floja = poco de ambos. Las de menos de 2 días quedan como «muy reciente».
         data_tests:
           - not_null
           - accepted_values:
@@ -131,91 +223,161 @@ models:
                        'mucho alcance, poca interacción', joya oculta, floja, normal]
 
   - name: mart_ig_evolucion
+    description: >
+      Curva de vida de cada publicación: alcance y métricas en cada foto diaria. Responde cuántos días sigue
+      creciendo una pieza después de publicada.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [publicacion_id, fecha_foto]
     columns:
+      - {name: publicacion_id, description: "{{ doc('col_publicacion_id') }}"}
+      - {name: fecha_foto, description: Día de la foto.}
       - name: dia_de_vida
+        description: Días desde la publicación hasta la foto (0 = el mismo día).
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+      - {name: alcance, description: Alcance acumulado a la fecha de la foto.}
+      - {name: alcance_ganado, description: Alcance sumado desde la foto anterior (vacío en la primera).}
 
   - name: mart_ig_perfil_diario
+    description: >
+      Serie diaria del perfil sin huecos: seguidores, alcance y publicaciones del día. Base de los gráficos
+      de evolución y del cruce con la web.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [cuenta_id, fecha]
     columns:
-      - {name: fecha, data_tests: [not_null]}
+      - {name: cuenta_id, description: "{{ doc('col_cuenta_id') }}"}
+      - {name: fecha, description: "{{ doc('col_fecha') }}", data_tests: [not_null]}
+      - {name: seguidores, description: "{{ doc('col_seguidores') }} Vacío los días sin foto."}
+      - {name: cambio_neto_seguidores, description: Seguidores contra el día anterior (nuevos menos los que dejaron de seguir).}
+      - {name: nuevos_seguidores, description: "{{ doc('col_nuevos_seguidores') }}"}
       - name: alcance
+        description: Cuentas únicas alcanzadas por el perfil ese día.
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+      - {name: alcance_prom_7d, description: Promedio móvil de 7 días del alcance diario (suaviza el gráfico).}
+      - {name: publicaciones, description: Publicaciones del feed hechas ese día.}
 
   - name: mart_ig_kpis_30d
+    description: >
+      Tarjetas principales del perfil: una fila por cuenta con los últimos 30 días frente a los 30 anteriores.
     columns:
-      - {name: cuenta_id, data_tests: [unique, not_null]}
+      - {name: cuenta_id, description: "{{ doc('col_cuenta_id') }}", data_tests: [unique, not_null]}
+      - {name: fecha_ref, description: "{{ doc('col_fecha_ref') }}"}
+      - {name: alcance_sumado, description: Suma del alcance diario de 30 días (una persona puede contar más de una vez).}
+      - {name: publicaciones, description: Publicaciones en los últimos 30 días.}
+      - {name: interacciones, description: Interacciones de las publicaciones de los últimos 30 días.}
+      - {name: var_interacciones, description: Variación de las interacciones contra los 30 días previos.}
       - name: tasa_interaccion
+        description: Mediana de la tasa de interacción de las publicaciones de los últimos 30 días.
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
 
   - name: mart_ig_mensual
+    description: Evolución mensual por formato, según el mes en que se publicó cada pieza.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [cuenta_id, mes, formato]
     columns:
+      - {name: mes, description: "{{ doc('col_mes') }}"}
+      - {name: formato, description: "{{ doc('col_formato') }}"}
       - name: publicaciones
+        description: Publicaciones del mes en ese formato.
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 1}
+      - {name: tasa_interaccion, description: Mediana de la tasa de interacción del mes.}
 
   - name: mart_ig_formatos
+    description: >
+      ¿Qué formato rinde más? Medianas de los últimos 180 días por formato, para que un viral no distorsione.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [cuenta_id, formato]
     columns:
+      - {name: formato, description: "{{ doc('col_formato') }}"}
+      - {name: publicaciones, description: Publicaciones del formato en 180 días.}
+      - {name: con_metricas, description: Cuántas de esas publicaciones tienen alcance medido.}
+      - {name: alcance_tipico, description: "{{ doc('col_ig_alcance_tipico') }}"}
       - name: tasa_interaccion
+        description: Mediana de la tasa de interacción.
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
 
   - name: mart_ig_hashtags
+    description: Rendimiento por hashtag. Cada publicación cuenta una vez por hashtag, aunque lo repita.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [cuenta_id, hashtag]
     columns:
       - name: hashtag
+        description: Hashtag en minúsculas, con el «#».
         data_tests:
           - not_null
           - dbt_expectations.expect_column_values_to_match_regex: {regex: "^#"}
+      - {name: publicaciones, description: Publicaciones que lo usan.}
+      - {name: alcance_tipico, description: "{{ doc('col_ig_alcance_tipico') }}"}
+      - {name: ultimo_uso, description: Día de la última publicación con ese hashtag.}
+      - {name: muestra_suficiente, description: "{{ doc('col_ig_muestra_suficiente') }}"}
 
   - name: mart_ig_horario
+    description: >
+      ¿Qué día y a qué hora conviene publicar? Rendimiento por día de la semana y franja de 3 horas (hora de Paraguay).
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [cuenta_id, dia_semana, franja_inicio]
     columns:
+      - {name: dia_semana, description: "{{ doc('col_dia_semana_num') }}"}
       - name: franja_inicio
+        description: Hora en que empieza la franja (0, 3, 6 … 21).
         data_tests:
           - accepted_values: {values: [0, 3, 6, 9, 12, 15, 18, 21], quote: false}
+      - {name: franja, description: "Etiqueta de la franja, por ejemplo «18-21 h»."}
+      - {name: alcance_tipico, description: "{{ doc('col_ig_alcance_tipico') }}"}
+      - {name: muestra_suficiente, description: "{{ doc('col_ig_muestra_suficiente') }}"}
 
   - name: mart_ig_seguidores_online
+    description: >
+      ¿Cuándo están conectados los seguidores? Promedio por día de la semana y hora local. Se compara con
+      mart_ig_horario: cuándo está la audiencia frente a cuándo rinde lo publicado.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [cuenta_id, dia_semana, hora]
+    columns:
+      - {name: dia_semana, description: "{{ doc('col_dia_semana_num') }}"}
+      - {name: hora, description: "Hora local, de 0 a 23."}
+      - {name: seguidores_promedio, description: Seguidores conectados en promedio en esa hora.}
+      - {name: dias_observados, description: Días con medición para ese día de la semana.}
 
   - name: mart_ig_historias
+    description: Historias capturadas con sus métricas y la tasa de respuesta.
     columns:
-      - {name: historia_id, data_tests: [unique, not_null]}
+      - {name: historia_id, description: Identificador de la historia., data_tests: [unique, not_null]}
+      - {name: fecha, description: Día de publicación (hora de Paraguay).}
+      - {name: alcance, description: "{{ doc('col_ig_alcance') }}"}
+      - {name: tasa_respuesta, description: Respuestas ÷ alcance.}
 
   - name: mart_ig_audiencia
+    description: >
+      Demografía de los seguidores lista para graficar: país, ciudad, edad, género y edad × género, con la
+      participación de cada categoría dentro de su dimensión.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [cuenta_id, dimension, categoria]
     columns:
       - name: dimension
+        description: Qué se desglosa (país, ciudad, edad, género o edad y género).
         data_tests:
           - not_null
           - accepted_values: {values: [país, ciudad, edad, género, edad y género]}
+      - {name: categoria, description: "Valor dentro de la dimensión (por ejemplo «25-34» o «Mujeres»)."}
       - name: seguidores
+        description: Seguidores en la categoría.
         data_tests:
           - not_null
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
       - name: participacion
+        description: "{{ doc('col_participacion') }}"
         data_tests:
           - dbt_expectations.expect_column_sum_to_be_between:
               {min_value: 0.999, max_value: 1.001, group_by: [cuenta_id, dimension]}

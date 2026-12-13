@@ -16,4 +16,5 @@ models:
     description: Agregado de población por región, construido sobre `paises`.
     columns:
       - name: region
+        description: Región (una fila por región).
         data_tests: [unique, not_null]

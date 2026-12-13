@@ -6,11 +6,14 @@ version: 2
 #   - participaciones: suman 1 dentro de su grupo (dbt_expectations, group_by).
 #   - recencia (aviso): los datos tienen fecha reciente, aunque Airbyte haya cargado.
 #   Los modelos de custom reports (horario, landing, nuevos/recurrentes) se activan con usa_custom_reports.
+# Las descripciones repetidas viven en models/docs.md (bloques col_*).
 
 models:
   # ---------- staging ----------
   - name: stg_ga4__trafico
-    description: Tráfico diario por canal/fuente/medio/campaña, deduplicado (última extracción gana).
+    description: >
+      Tráfico diario por canal, fuente, medio y campaña, deduplicado (gana la última extracción).
+      Con `usa_custom_reports` lee el reporte personalizado, que trae campaña y eventos clave; si no, los streams estándar.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [fecha, canal, fuente, medio, campana]
@@ -24,166 +27,313 @@ models:
       - dbt_utils.expression_is_true:
           expression: "sesiones_engagement <= sesiones + 0.001"
     columns:
-      - {name: fecha, data_tests: [not_null]}
-      - {name: canal, data_tests: [not_null]}
+      - {name: fecha, description: "{{ doc('col_fecha') }}", data_tests: [not_null]}
+      - {name: canal, description: "{{ doc('col_canal') }}", data_tests: [not_null]}
+      - {name: fuente, description: "{{ doc('col_fuente') }}"}
+      - {name: medio, description: "{{ doc('col_medio') }}"}
+      - {name: campana, description: Nombre de la campaña (UTM); «(not set)» si no tiene.}
       - name: sesiones
+        description: "{{ doc('col_sesiones') }}"
         data_tests:
           - not_null
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+      - {name: usuarios, description: "{{ doc('col_usuarios') }}"}
+      - {name: usuarios_nuevos, description: "{{ doc('col_usuarios_nuevos') }}"}
+      - {name: sesiones_engagement, description: "{{ doc('col_sesiones_engagement') }}"}
+      - {name: vistas_pagina, description: Páginas vistas.}
+      - {name: duracion_engagement_seg, description: "{{ doc('col_duracion_engagement_seg') }}"}
+      - {name: eventos_clave, description: "{{ doc('col_eventos_clave') }}"}
+
   - name: stg_ga4__paginas
+    description: >
+      Vistas por día, dominio y ruta (sin parámetros). El stream estándar no trae título, usuarios ni duración:
+      se usa el rebote ponderado por vistas como señal de calidad.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [fecha, host, ruta, titulo]
     columns:
       - name: fecha
+        description: "{{ doc('col_fecha') }}"
         data_tests: [not_null]
+      - {name: host, description: "Dominio por el que se entró (mldata.com.py, www…)."}
       - name: ruta
+        description: "{{ doc('col_ruta') }}"
         data_tests: [not_null]
       - name: vistas
+        description: Páginas vistas.
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+      - {name: rebote_ponderado, description: Tasa de rebote × vistas; dividido por las vistas da el rebote de cualquier agrupación.}
+
   - name: stg_ga4__geo
+    description: Sesiones por día, país y ciudad. El engagement se deriva de la tasa de rebote (definición de GA4).
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [fecha, pais, ciudad]
+    columns:
+      - {name: fecha, description: "{{ doc('col_fecha') }}"}
+      - {name: pais, description: País del visitante según GA4.}
+      - {name: ciudad, description: Ciudad del visitante según GA4.}
+      - {name: sesiones, description: "{{ doc('col_sesiones') }}"}
+      - {name: sesiones_engagement, description: "Sesiones × (1 − tasa de rebote)."}
+
   - name: stg_ga4__tecnologia
+    description: Sesiones por día, tipo de dispositivo, sistema operativo y navegador.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [fecha, dispositivo, sistema_operativo, navegador]
+    columns:
+      - {name: fecha, description: "{{ doc('col_fecha') }}"}
+      - {name: dispositivo, description: "Categoría del dispositivo: desktop, mobile, tablet o smart tv."}
+      - {name: sistema_operativo, description: "Sistema operativo (Android, iOS, Windows…)."}
+      - {name: navegador, description: "Navegador (Chrome, Safari…)."}
+      - {name: sesiones, description: "{{ doc('col_sesiones') }}"}
+
   - name: stg_ga4__eventos
+    description: >
+      Eventos por día (page_view, scroll, form_submit…). `es_conversion` marca los eventos que el proyecto
+      cuenta como conversión (variable `eventos_conversion`).
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [fecha, evento]
+    columns:
+      - {name: fecha, description: "{{ doc('col_fecha') }}"}
+      - {name: evento, description: Nombre del evento en GA4.}
+      - {name: conteo, description: Veces que ocurrió el evento ese día.}
+      - {name: usuarios, description: Personas que lo generaron ese día.}
+      - {name: es_conversion, description: Verdadero si el evento está en la variable `eventos_conversion`.}
+
   - name: stg_ga4__usuarios_activos
+    description: >
+      Personas activas por día (DAU), en 7 días (WAU) y en 28 días (MAU). Se excluyen los días que todavía
+      no terminaron, que GA4 informa incompletos.
     columns:
-      - {name: fecha, data_tests: [unique, not_null]}
+      - {name: fecha, description: "{{ doc('col_fecha') }}", data_tests: [unique, not_null]}
+      - {name: dau, description: Personas activas ese día.}
+      - {name: wau, description: Personas activas en los 7 días que terminan en `fecha`.}
+      - {name: mau, description: Personas activas en los 28 días que terminan en `fecha`.}
+
   - name: stg_ga4__horario
+    description: Sesiones por día y hora (reporte personalizado).
     columns:
+      - {name: fecha, description: "{{ doc('col_fecha') }}"}
       - name: hora
+        description: Hora del día, de 0 a 23.
         data_tests:
           - not_null
           - accepted_values: {values: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23], quote: false}
-  - name: stg_ga4__nuevos_recurrentes
+      - {name: sesiones, description: "{{ doc('col_sesiones') }}"}
+
+  - name: stg_ga4__landing
+    description: Sesiones por día, página de entrada y canal (reporte personalizado).
     columns:
+      - {name: fecha, description: "{{ doc('col_fecha') }}"}
+      - {name: landing, description: Primera página de la visita (puerta de entrada).}
+      - {name: canal, description: "{{ doc('col_canal') }}"}
+      - {name: sesiones, description: "{{ doc('col_sesiones') }}"}
+
+  - name: stg_ga4__nuevos_recurrentes
+    description: Sesiones por día separadas en visitantes nuevos y recurrentes (reporte personalizado).
+    columns:
+      - {name: fecha, description: "{{ doc('col_fecha') }}"}
       - name: tipo_usuario
+        description: nuevo, recurrente o sin dato.
         data_tests:
           - accepted_values: {values: [nuevo, recurrente, sin dato]}
+      - {name: sesiones, description: "{{ doc('col_sesiones') }}"}
 
   # ---------- intermediate ----------
   - name: int_ga4__calendario
-    description: Una fila por día, sin huecos entre la primera fecha y la fecha de referencia.
+    description: Una fila por día, sin huecos, entre la primera fecha con tráfico y la fecha de referencia.
     columns:
-      - {name: fecha, data_tests: [unique, not_null]}
+      - {name: fecha, description: "{{ doc('col_fecha') }}", data_tests: [unique, not_null]}
+      - {name: semana_inicio, description: "{{ doc('col_semana_inicio') }}"}
+      - {name: mes_inicio, description: "{{ doc('col_mes') }}"}
+      - {name: dia_semana_num, description: "{{ doc('col_dia_semana_num') }}"}
+      - {name: dia_semana, description: "{{ doc('col_dia_nombre') }}"}
+      - {name: es_fin_de_semana, description: Verdadero los sábados y domingos.}
+
   - name: int_ga4__fecha_ref
+    description: Una sola fila con la primera y la última fecha con tráfico. Todas las ventanas de días parten de acá.
     data_tests:
       - dbt_expectations.expect_table_row_count_to_equal: {value: 1}
+    columns:
+      - {name: fecha_ref, description: "{{ doc('col_fecha_ref') }}"}
+      - {name: fecha_min, description: Primer día con tráfico.}
 
   - name: fct_trafico_diario
     description: >
-      Hecho base incremental (delete+insert, lookback 3 días).
-      `usuarios` no es aditivo entre dimensiones; para usuarios únicos usar mart_actividad_usuarios.
+      Hecho base de la web: tráfico por día, canal, fuente, medio y campaña. Es **incremental**
+      (delete+insert, reprocesa los últimos 3 días porque GA4 ajusta los datos recientes).
+      `usuarios` no es aditivo entre dimensiones; para personas únicas usar mart_actividad_usuarios.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [fecha, canal, fuente, medio, campana]
     columns:
       - name: trafico_key
+        description: Clave sustituta (md5 de fecha, canal, fuente, medio y campaña). Es la unique_key del incremental.
         data_tests: [unique, not_null]
+      - {name: fecha, description: "{{ doc('col_fecha') }}"}
+      - {name: canal, description: "{{ doc('col_canal') }}"}
+      - {name: fuente, description: "{{ doc('col_fuente') }}"}
+      - {name: medio, description: "{{ doc('col_medio') }}"}
       - name: sesiones
+        description: "{{ doc('col_sesiones') }}"
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+      - {name: usuarios, description: "{{ doc('col_usuarios') }}"}
+      - {name: sesiones_engagement, description: "{{ doc('col_sesiones_engagement') }}"}
+      - {name: eventos_clave, description: "{{ doc('col_eventos_clave') }}"}
 
   # ---------- ejecutivo ----------
   - name: mart_fecha_ref
+    description: Copia materializada de int_ga4__fecha_ref para que Metabase arme sus ventanas de «últimos N días».
     data_tests:
       - dbt_expectations.expect_table_row_count_to_equal: {value: 1}
+    columns:
+      - {name: fecha_ref, description: "{{ doc('col_fecha_ref') }}"}
+      - {name: fecha_min, description: Primer día con tráfico.}
+
   - name: mart_kpis_diarios
-    description: KPIs diarios con ventanas móviles, variación 7d y detección de anomalías por z-score.
+    description: >
+      ¿Cómo va la web cada día y qué días fueron anormales? KPIs diarios, ventanas móviles de 7 días y detección
+      de anomalías robusta: compara cada día con la mediana del mismo día de la semana en las 6 semanas previas.
     data_tests:
       - dbt_expectations.expect_table_row_count_to_be_between: {min_value: 1}
       - dbt_utils.expression_is_true:
           expression: "sesiones_engagement <= sesiones + 0.001"
     columns:
       - name: fecha
+        description: "{{ doc('col_fecha') }}"
         data_tests: [unique, not_null]
       - name: sesiones
+        description: "{{ doc('col_sesiones') }} 0 los días sin visitas."
         data_tests:
           - not_null
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+      - {name: usuarios_activos, description: Personas activas ese día (DAU).}
       - name: tasa_engagement
+        description: "{{ doc('col_tasa_engagement') }}"
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0, max_value: 1.0001}
       - name: tasa_conversion
+        description: "{{ doc('col_tasa_conversion') }}"
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0}
+      - {name: sesiones_7d, description: Sesiones de los 7 días que terminan en `fecha`.}
+      - {name: var_7d_vs_previos, description: Variación de sesiones_7d contra los 7 días anteriores.}
+      - {name: base_28d, description: "Lo «normal» para ese día de la semana: mediana de las 6 semanas previas."}
+      - {name: desv_28d, description: "Dispersión robusta (rango intercuartil ÷ 1,349) con un piso para tráfico bajo."}
+      - {name: z_score, description: "(sesiones − base_28d) ÷ desv_28d: cuántas desviaciones se aleja del día normal."}
       - name: anomalia
+        description: pico o caída si |z_score| ≥ 3 y hay al menos 4 semanas de historia; vacío si el día fue normal.
         data_tests:
           - accepted_values: {values: [pico, caída]}
+
   - name: mart_ejecutivo_semanal
+    description: Resumen semanal para el tablero principal, con variación contra la semana anterior.
     columns:
-      - {name: semana_inicio, data_tests: [unique, not_null]}
+      - {name: semana_inicio, description: "{{ doc('col_semana_inicio') }}", data_tests: [unique, not_null]}
       - name: dias_con_datos
+        description: Días de la semana con datos (menos de 7 en la semana en curso).
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 1, max_value: 7}
+      - {name: semana_incompleta, description: Verdadero si la semana todavía no terminó; conviene no compararla.}
       - name: tasa_engagement
+        description: "{{ doc('col_tasa_engagement') }}"
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0, max_value: 1.0001}
+      - {name: var_sesiones_wow, description: Variación de sesiones contra la semana anterior.}
 
   # ---------- adquisición ----------
   - name: mart_canales_mensual
+    description: ¿Qué canales traen volumen y calidad? Evolución mensual por canal.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [mes, canal]
     columns:
+      - {name: mes, description: "{{ doc('col_mes') }}"}
+      - {name: canal, description: "{{ doc('col_canal') }}"}
+      - {name: sesiones, description: "{{ doc('col_sesiones') }}"}
       - name: participacion
+        description: "{{ doc('col_participacion') }}"
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0, max_value: 1.0001}
           - dbt_expectations.expect_column_sum_to_be_between: {min_value: 0.999, max_value: 1.001, group_by: [mes]}
       - name: tasa_engagement
+        description: "{{ doc('col_tasa_engagement') }}"
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0, max_value: 1.0001}
+      - {name: var_sesiones_mom, description: Variación de sesiones contra el mes anterior del mismo canal.}
+
   - name: mart_fuentes_30d
+    description: ¿Qué fuentes crecen, cuáles caen y cuáles son nuevas? Últimos 30 días frente a los 30 previos.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [fuente, medio]
     columns:
+      - {name: fuente, description: "{{ doc('col_fuente') }}"}
+      - {name: medio, description: "{{ doc('col_medio') }}"}
+      - {name: sesiones_actual, description: Sesiones de los últimos 30 días.}
+      - {name: sesiones_previo, description: Sesiones de los 30 días anteriores.}
       - name: tendencia
+        description: nueva, perdida, creciendo (≥ +10 %), cayendo (≤ −10 %) o estable.
         data_tests:
           - not_null
           - accepted_values: {values: [nueva, perdida, creciendo, cayendo, estable]}
       - name: tasa_engagement
+        description: "{{ doc('col_tasa_engagement') }}"
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0, max_value: 1.0001}
+
   - name: mart_calidad_trafico
+    description: >
+      Cuadrante volumen × calidad de los últimos 90 días: ¿dónde escalar, optimizar o invertir? Solo entran
+      las combinaciones con al menos `min_sesiones` sesiones.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [canal, fuente, medio]
     columns:
+      - {name: canal, description: "{{ doc('col_canal') }}"}
+      - {name: sesiones, description: Sesiones de 90 días.}
       - name: accion_sugerida
+        description: Cuadrante según si el volumen y la calidad están por encima o por debajo de la mediana.
         data_tests:
           - not_null
           - accepted_values:
               values: ['1. Escalar (mucho y bueno)', '2. Optimizar (mucho, calidad baja)',
                        '3. Invertir más (poco pero de calidad)', '4. Vigilar / recortar']
       - name: metrica_calidad
+        description: Qué se usó como calidad. Conversión si hubo eventos clave en la ventana; si no, engagement.
         data_tests:
           - accepted_values: {values: [conversión, engagement]}
 
   # ---------- contenido ----------
   - name: mart_landing_efectividad
+    description: Puertas de entrada de los últimos 30 días. ¿Cuáles retienen y cuáles «fugan» visitantes?
     columns:
-      - {name: landing, data_tests: [unique, not_null]}
+      - {name: landing, description: Página de entrada., data_tests: [unique, not_null]}
+      - {name: canal_principal, description: Canal que más sesiones trajo a esa página.}
+      - {name: tasa_rebote, description: "1 − tasa de engagement."}
       - name: diagnostico
+        description: FUGA si el engagement está 20 % por debajo de la mediana; «bien» si está 20 % por encima.
         data_tests:
           - accepted_values:
               values: ['FUGA: revisar', 'Convierte bien: dirigir más tráfico', 'Retiene bien: dirigir más tráfico', Normal]
+
   - name: mart_nuevos_vs_recurrentes
+    description: ¿Se atrae gente nueva o se fideliza a la que ya vino? Comparación mensual.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [mes, tipo_usuario]
     columns:
+      - {name: mes, description: "{{ doc('col_mes') }}"}
+      - {name: tipo_usuario, description: "nuevo, recurrente o sin dato."}
       - name: participacion
+        description: "{{ doc('col_participacion') }}"
         data_tests:
           - dbt_expectations.expect_column_sum_to_be_between: {min_value: 0.999, max_value: 1.001, group_by: [mes]}
+
   - name: mart_detalle_diario
     description: >
       Detalle día por día (últimos 60 días) para los tableros «¿Qué pasó ayer?» y «Últimos 7 días».
@@ -193,102 +343,178 @@ models:
           combination_of_columns: [fecha, dimension, categoria, detalle]
     columns:
       - name: fecha
+        description: "{{ doc('col_fecha') }}"
         data_tests: [not_null]
       - name: dimension
+        description: Qué se desglosa en la fila.
         data_tests:
           - not_null
           - accepted_values:
               values: [canal, fuente, entrada, pais, ciudad, aparato, hora, visitante, pagina]
+      - {name: categoria, description: "Valor dentro de la dimensión, ya traducido para el tablero («Celular», «Redes sociales», «14:00»…)."}
+      - {name: detalle, description: "Dato complementario (el país de una ciudad, el título de una página)."}
+      - {name: sesiones, description: "{{ doc('col_sesiones') }}"}
+
   - name: mart_paginas_30d
+    description: >
+      ¿Qué contenido funciona? Cada página de los últimos 30 días, clasificada según su volumen y su calidad
+      frente al promedio ponderado del sitio.
     columns:
       - name: ruta
+        description: "{{ doc('col_ruta') }}"
         data_tests: [unique, not_null]
+      - {name: seccion, description: "{{ doc('col_seccion') }}"}
+      - {name: vistas, description: Vistas de los últimos 30 días.}
+      - {name: variacion, description: Variación de las vistas contra los 30 días previos.}
       - name: clasificacion
+        description: >
+          Estrella = mucho tráfico y buena calidad; Oportunidad = mucho tráfico y poco interés;
+          Joya oculta = poco tráfico y calidad alta (conviene promocionarla).
         data_tests:
           - not_null
           - accepted_values:
               values: [Bajo volumen, Estrella, 'Oportunidad (mucho tráfico, poco interés)',
                        Joya oculta (promociónala), Cola]
       - name: participacion
+        description: "{{ doc('col_participacion') }}"
         data_tests:
           - dbt_expectations.expect_column_sum_to_be_between: {min_value: 0.999, max_value: 1.001}
       - name: tasa_no_rebote
+        description: "1 − tasa de rebote ponderada por vistas."
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0, max_value: 1.0001}
+
   - name: mart_dominios_mensual
-    description: Vistas por dominio y mes; detecta la IP del servidor o variantes del dominio.
+    description: >
+      Vistas por dominio y mes. Si aparecen la IP del servidor o el dominio con y sin «www» por separado,
+      el sitio responde en varias direcciones (contenido duplicado para Google).
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [mes, host]
     columns:
+      - {name: mes, description: "{{ doc('col_mes') }}"}
+      - {name: host, description: Dominio o IP por el que se entró.}
       - name: tipo
+        description: Clasificación del host.
         data_tests:
           - accepted_values:
               values: [Dirección IP del servidor, Dominio principal, Variante del dominio, Otro sitio que usa tu medición]
       - name: participacion
+        description: "{{ doc('col_participacion') }}"
         data_tests:
           - dbt_expectations.expect_column_sum_to_be_between: {min_value: 0.999, max_value: 1.001, group_by: [mes]}
+
   - name: mart_secciones_mensual
+    description: ¿Qué secciones del sitio ganan o pierden atención mes a mes?
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [mes, seccion]
     columns:
+      - {name: mes, description: "{{ doc('col_mes') }}"}
+      - {name: seccion, description: "{{ doc('col_seccion') }}"}
       - name: participacion
+        description: "{{ doc('col_participacion') }}"
         data_tests:
           - dbt_expectations.expect_column_sum_to_be_between: {min_value: 0.999, max_value: 1.001, group_by: [mes]}
+      - {name: var_mom, description: Variación de vistas contra el mes anterior.}
 
   # ---------- audiencia ----------
   - name: mart_paises_30d
+    description: ¿De dónde vienen las visitas y dónde convierten mejor? Últimos 30 días por país.
     columns:
-      - {name: pais, data_tests: [unique, not_null]}
+      - {name: pais, description: País del visitante., data_tests: [unique, not_null]}
       - name: participacion
+        description: "{{ doc('col_participacion') }}"
         data_tests:
           - dbt_expectations.expect_column_sum_to_be_between: {min_value: 0.999, max_value: 1.001}
       - name: tasa_engagement
+        description: "{{ doc('col_tasa_engagement') }}"
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0, max_value: 1.0001}
+      - {name: ranking, description: Posición por sesiones (1 = el país con más visitas).}
+
   - name: mart_ciudades_30d
+    description: Sesiones y conversiones por ciudad en los últimos 30 días.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [pais, ciudad]
+    columns:
+      - {name: pais, description: País del visitante.}
+      - {name: ciudad, description: Ciudad del visitante.}
+      - {name: sesiones, description: "{{ doc('col_sesiones') }}"}
+
   - name: mart_tecnologia_mensual
+    description: >
+      ¿La web rinde igual en celular que en computadora? Sesiones por dispositivo, sistema y navegador, con la
+      brecha de conversión frente al promedio del mes.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [mes, dispositivo, sistema_operativo, navegador]
     columns:
+      - {name: mes, description: "{{ doc('col_mes') }}"}
       - name: dispositivo
+        description: Categoría del dispositivo.
         data_tests:
           - accepted_values: {values: [desktop, mobile, tablet, smart tv, (sin dato)]}
       - name: participacion
+        description: "{{ doc('col_participacion') }}"
         data_tests:
           - dbt_expectations.expect_column_sum_to_be_between: {min_value: 0.999, max_value: 1.001, group_by: [mes]}
       - name: tasa_engagement
+        description: "{{ doc('col_tasa_engagement') }}"
         data_tests:
           - dbt_expectations.expect_column_values_to_be_between: {min_value: 0, max_value: 1.0001}
+      - {name: brecha_conv_vs_mes, description: Tasa de conversión del grupo menos la del mes completo.}
 
   # ---------- comportamiento y retención ----------
   - name: mart_eventos_diario
+    description: Eventos por día (acciones de los visitantes y conversiones), materializado para Metabase.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [fecha, evento]
+    columns:
+      - {name: fecha, description: "{{ doc('col_fecha') }}"}
+      - {name: evento, description: Nombre del evento en GA4.}
+      - {name: conteo, description: Veces que ocurrió.}
+      - {name: es_conversion, description: Verdadero si el evento cuenta como conversión (por ejemplo form_submit).}
+
   - name: mart_eventos_semanal
+    description: ¿Qué acciones hacen los visitantes y cómo cambian semana a semana?
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [semana_inicio, evento]
+    columns:
+      - {name: semana_inicio, description: "{{ doc('col_semana_inicio') }}"}
+      - {name: evento, description: Nombre del evento en GA4.}
+      - {name: eventos_por_usuario, description: Conteo ÷ suma de usuarios diarios.}
+      - {name: var_wow, description: Variación del conteo contra la semana anterior.}
+
   - name: mart_horario_heatmap
+    description: Mapa de calor día × hora. ¿Cuándo publicar, lanzar campañas o dar soporte?
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [dia_semana_num, hora]
     columns:
+      - {name: dia_semana_num, description: "{{ doc('col_dia_semana_num') }}"}
+      - {name: hora, description: "Hora del día, de 0 a 23."}
+      - {name: sesiones_prom, description: Sesiones promedio en esa franja (por día observado).}
       - name: ranking_franja
+        description: Posición de la franja por sesiones promedio (1 = la de más tráfico).
         data_tests: [not_null]
+
   - name: mart_actividad_usuarios
+    description: >
+      Stickiness: ¿la gente vuelve? DAU, WAU y MAU con sus cocientes. Un DAU/MAU alto indica hábito.
     columns:
-      - {name: fecha, data_tests: [unique, not_null]}
+      - {name: fecha, description: "{{ doc('col_fecha') }}", data_tests: [unique, not_null]}
+      - {name: dau, description: Personas activas ese día.}
+      - {name: wau, description: Personas activas en 7 días.}
       - name: stickiness_dau_mau
+        description: DAU ÷ MAU. Qué parte de la audiencia del mes vuelve un día cualquiera.
         data_tests:
           - dbt_between: {min: 0, max: 1.0001}
       - name: mau
+        description: Personas activas en 28 días.
         data_tests:
           - dbt_utils.expression_is_true:
               expression: ">= wau"
@@ -306,21 +532,25 @@ exposures:
     config: {enabled: "{{ target.name == 'ga4' }}"}
     type: dashboard
     owner: {name: Marcos}
+    description: Metabase — canales, fuentes y cuadrante de calidad del tráfico.
     depends_on: [ref('mart_canales_mensual'), ref('mart_fuentes_30d'), ref('mart_calidad_trafico')]
   - name: tablero_contenido
     config: {enabled: "{{ target.name == 'ga4' }}"}
     type: dashboard
     owner: {name: Marcos}
+    description: Metabase — páginas estrella, oportunidades y secciones.
     depends_on: [ref('mart_paginas_30d'), ref('mart_secciones_mensual')]
   - name: tablero_audiencia
     config: {enabled: "{{ target.name == 'ga4' }}"}
     type: dashboard
     owner: {name: Marcos}
+    description: Metabase — países, ciudades y tecnología de los visitantes.
     depends_on: [ref('mart_paises_30d'), ref('mart_ciudades_30d'), ref('mart_tecnologia_mensual')]
   - name: tablero_comportamiento_retencion
     config: {enabled: "{{ target.name == 'ga4' }}"}
     type: dashboard
     owner: {name: Marcos}
+    description: Metabase — eventos semana a semana y stickiness (DAU/MAU).
     depends_on: [ref('mart_eventos_semanal'), ref('mart_actividad_usuarios')]
   - name: tablero_ayer_y_semana
     label: Web · ayer y últimos 7 días

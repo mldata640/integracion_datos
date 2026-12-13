@@ -109,6 +109,24 @@ Versión completa del DAG, con los 56 modelos: [`docs/dag_dbt_completo.png`](doc
 - **Salud visible**: cada corrida guarda el resultado de sus tests y la última carga de cada tabla, y un tablero de
   Metabase lo muestra a quien no abre la terminal.
 
+Entre todos los targets, `dbt build` corre 218 tests: 108 genéricos de dbt (`unique`, `not_null`, `accepted_values`,
+`relationships`), 58 de `dbt_expectations`, los de `dbt_utils` y 7 tests singulares en
+[`dbt/project/tests`](dbt/project/tests) que cuadran totales contra el origen.
+
+### Documentación
+
+Los 56 modelos y sus columnas clave están documentados en los `schema.yml` de cada carpeta. Las definiciones que se
+repiten (sesiones, alcance, tasas…) se escriben una sola vez como bloques `{% docs %}` en
+[`models/docs.md`](dbt/project/models/docs.md), que también es la portada del sitio de `dbt docs`.
+
+![Portada de dbt docs con las capas y los dominios del proyecto](docs/dbt_docs_inicio.png)
+
+![Ficha de un modelo en dbt docs: descripción, columnas y tests](docs/dbt_docs_modelo.png)
+
+La capa de cruce une los marts de Instagram y de la web sobre una dimensión de fecha común:
+
+![DAG de la capa de cruce: marts de GA4 e Instagram → dim_fecha → fct_cruce_diario](docs/dag_dbt_cruce.png)
+
 ## Puesta en marcha
 
 Todo corre en Docker, con versiones fijadas (dbt 1.9, DuckDB 1.5.6, Prefect 3.9.6).
