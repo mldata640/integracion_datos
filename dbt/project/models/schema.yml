@@ -1,7 +1,12 @@
 version: 2
 models:
   - name: ejemplo
-    description: Modelo mínimo de prueba.
+    description: Modelo mínimo de prueba (comprueba que la conexión a Postgres funciona).
+    columns:
+      - name: id
+        description: Siempre 1.
+      - name: generado_en
+        description: Momento en que se construyó el modelo.
   - name: paises
     description: Países de ejemplo (datos inline).
     columns:

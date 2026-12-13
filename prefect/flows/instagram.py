@@ -18,7 +18,7 @@ CONEXION_INSTAGRAM = "a85d166f-abcc-42be-bed5-0d221ac63702"  # Instagram - MLDAT
 GRAPH = "https://graph.facebook.com/v23.0"
 
 
-@task(name="Revisar token de Meta")
+@task(name="Revisar token de Meta", retries=2, retry_delay_seconds=60)  # un corte de DNS pasajero no debe perder la corrida
 def revisar_token(dias_aviso: int = 15) -> int | None:
     """Avisa si el token de Instagram está por vencer; falla si ya no sirve (el sync fallaría igual)."""
     logger = get_run_logger()
