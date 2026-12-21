@@ -95,7 +95,8 @@ Modelo dimensional en tres capas:
 - **Cruce**: la dimensión común `dim_fecha` y tres hechos que ponen Instagram y la web lado a lado, con una columna
   `plataforma` para saber siempre de dónde viene cada dato.
 
-Las fuentes se declaran en un `_sources.yml` por carpeta, con alertas de frescura (aviso a las 36 h, error a las 72 h).
+Las fuentes se declaran en un `_sources.yml` por carpeta, con alertas de frescura (aviso a las 36 h, 26 h en Instagram;
+error a las 72 h).
 
 ![DAG de dbt: sources de Airbyte → staging → intermediate → marts](docs/dag_dbt_capas.png)
 
@@ -111,7 +112,9 @@ Versión completa del DAG, con los 56 modelos: [`docs/dag_dbt_completo.png`](doc
 
 Entre todos los targets, `dbt build` corre 218 tests: 108 genéricos de dbt (`unique`, `not_null`, `accepted_values`,
 `relationships`), 58 de `dbt_expectations`, los de `dbt_utils` y 7 tests singulares en
-[`dbt/project/tests`](dbt/project/tests) que cuadran totales contra el origen.
+[`dbt/project/tests`](dbt/project/tests) que cuadran totales contra el origen. De esos, Instagram, la web y el cruce
+corren 169 (100 con `--target ga4` y 69 con `--target instagram`), con 46 de `dbt_expectations` y 3 singulares; el
+resto es del flujo de metadatos de Drive.
 
 ### Documentación
 
